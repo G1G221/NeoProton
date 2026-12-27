@@ -1,0 +1,1 @@
+Base: https://github.com/HansKristian-Work/vkd3d-proton (v3.0). Licence: LGPL-2.1-or-later. changes.diff = our changes.

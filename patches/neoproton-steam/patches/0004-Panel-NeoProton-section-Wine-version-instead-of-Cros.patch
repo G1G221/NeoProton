@@ -1,0 +1,58 @@
+From 4182c88928ba31bc5fd0d3c875e21dc1aa2d9090 Mon Sep 17 00:00:00 2001
+From: G1G221 <G1G221@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:16:16 +0200
+Subject: [PATCH 4/4] Panel: NeoProton section, Wine version instead of
+ CrossOver version
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ dylib/feats/webpatch.c | 10 +++++-----
+ 1 file changed, 5 insertions(+), 5 deletions(-)
+
+diff --git a/dylib/feats/webpatch.c b/dylib/feats/webpatch.c
+index 167bc1b..b9b9afd 100644
+--- a/dylib/feats/webpatch.c
++++ b/dylib/feats/webpatch.c
+@@ -1693,10 +1693,10 @@ static int out_expand(np_out_t *o, const char *replace, const np_cap_t *caps) {
+ #define NP_PREFIX_COPY NP_WEB_TEXT("Copying your files\\u2026", "Copying your files\\u2026", "Copia dei tuoi file\\u2026")
+ #define NP_PREFIX_FINISH NP_WEB_TEXT("Finishing\\u2026", "Finishing\\u2026", "Ultimi passaggi\\u2026")
+ #define NP_PREFIX_DONE NP_WEB_TEXT("Prefix rebuilt.", "Prefix rebuilt.", "Prefisso ricostruito.")
+-#define NP_PREFIX_DONE_BACKUP NP_WEB_TEXT("Prefix rebuilt. A backup of the original is in NotProton's Prefixes view.", "Prefix rebuilt. A backup of the original is in NotProton's Prefixes view.", "Prefisso ricostruito. Il backup dell'originale \\u00e8 nella sezione Prefissi di NotProton.")
++#define NP_PREFIX_DONE_BACKUP NP_WEB_TEXT("Prefix rebuilt. A backup of the original is in NeoProton's Prefixes view.", "Prefix rebuilt. A backup of the original is in NeoProton's Prefixes view.", "Prefisso ricostruito. Il backup dell'originale \\u00e8 nella sezione Prefissi di NotProton.")
+ #define NP_PREFIX_FAILED NP_WEB_TEXT("Prefix rebuild failed!", "Prefix rebuild failed!", "Ricostruzione del prefisso non riuscita.")
+ #define NP_PREFIX_LOG NP_WEB_TEXT("Open Log", "Open Log", "Apri registro")
+-#define NP_PREFIX_APP NP_WEB_TEXT("Couldn't find the NotProton app. Move NotProton to Applications, open it and click Install again.", "Couldn't find the NotProton app. Move NotProton to Applications, open it and click Install again.", "App NotProton non trovata. Sposta NotProton in Applicazioni, aprila e fai di nuovo clic su Installa.")
++#define NP_PREFIX_APP NP_WEB_TEXT("Couldn't find the NeoProton app. Move NeoProton to Applications, open it and click Install again.", "Couldn't find the NeoProton app. Move NeoProton to Applications, open it and click Install again.", "App NotProton non trovata. Sposta NotProton in Applicazioni, aprila e fai di nuovo clic su Installa.")
+ 
+ #define NP_CX_PREFIX_ROW \
+     "globalThis.MSCXPrefixRow=(e,id)=>{if(e.npApp===id)return;e.npStop&&e.npStop();e.npApp=id;let ter" \
+@@ -2199,7 +2199,7 @@ static int out_expand(np_out_t *o, const char *replace, const np_cap_t *caps) {
+     ":send(\"NotProton.SetDefaults#1\",rv,ser(d))).then(x=>done(x,()=>{c?c.override=d:all[nn]=d}))," \
+     "s=ps=>{const rv=r,nn=n,c=b;clr();q(()=>{const d=Object.assign({},set(nn,c));" \
+     "ps.forEach(p=>{p[1]&&\"auto\"!==p[1]?d[p[0]]=p[1]:delete d[p[0]]});return put(rv,nn,c,d)})}," \
+-    "kind=only===n?\"CrossOver\":fex?\"FEX\":\"Rosetta\"," \
++    "kind=only===n?\"NeoProton\":fex?\"FEX\":\"Rosetta\"," \
+     "apply=()=>{const nn=n,c=b,kk=kind;clr();const my=gen;" \
+     "q(()=>{const d=Object.assign({},c.override||all[nn]||{});" \
+     "return send(\"NotProton.ApplyToolDefaults#1\",0,c.id).then(x=>{" \
+@@ -2213,7 +2213,7 @@ static int out_expand(np_out_t *o, const char *replace, const np_cap_t *caps) {
+     "onClick:f,children:t})},k);" \
+     "eff(()=>{const on=e=>pickTool(e.detail);globalThis.addEventListener?.(\"mscxdefaulttool\",on);" \
+     "return()=>globalThis.removeEventListener?.(\"mscxdefaulttool\",on)},[]);if(lost)return null;" \
+-    "const NPS=(0," RT ".jsx)(" BARREL ".J1,{children:(0," RT ".jsx)(" BARREL ".XY,{label:" NP_WEB_TEXT("NotProton", "NotProton", "NotProton") "," \
++    "const NPS=(0," RT ".jsx)(" BARREL ".J1,{children:(0," RT ".jsx)(" BARREL ".XY,{label:" NP_WEB_TEXT("NeoProton", "NeoProton", "NeoProton") "," \
+     "children:[(0," RT ".jsx)(" BARREL ".y4,{label:" NP_WEB_TEXT("Game-Specific Plugins Are Shown as Available for Every Game", "Game-Specific Plugins Are Shown as Available for Every Game", "Game-Specific Plugins Are Shown as Available for Every Game") "," \
+     "checked:!!" NP_CX_SHOW_ALL ",onChange:v=>q(()=>send(\"NotProton.SetShowAllPlugins#1\",v?1:0,\"\")" \
+     ".then(x=>done(x,()=>{globalThis.MSCXShowAllPlugins=!!v})))},\"showall\")," \
+@@ -2225,7 +2225,7 @@ static int out_expand(np_out_t *o, const char *replace, const np_cap_t *caps) {
+     "return send(\"NotProton.SetFixNotices#1\",h,\"\").then(x=>done(x,()=>{globalThis.MSCXFixNotices=h}))})},k))," \
+     NP_CX_REFUSED_ROW(RT, BARREL) "]})},\"plugins\");" \
+     "return MSCXPanel({fex,d3dm:!fex||!!(b?b.dm:BL.some(x=>\"fex\"===x.runner&&x.dm)),xa:fex&&!!(b?b.xa:BL.some(x=>\"fex\"===x.runner&&x.xa)),get:G,saved:G,set:s,head:(0," RT ".jsxs)(" RT ".Fragment,{children:[NPS,(0," RT ".jsxs)(" BARREL ".XY,{label:" NP_WEB_TEXT("Default Compatibility Settings", "Default Compatibility Settings", "Impostazioni di compatibilit\\u00e0 predefinite") ",children:[" \
+-    "BL.length?(0," RT ".jsx)(" BARREL ".Vb,{label:" NP_WEB_TEXT("CrossOver version", "CrossOver version", "Versione di CrossOver") "," \
++    "BL.length?(0," RT ".jsx)(" BARREL ".Vb,{label:" NP_WEB_TEXT("Wine version", "Wine version", "Versione di Wine") "," \
+     "bMatchWidth:!1,rgOptions:BL.map(x=>({data:x.id,label:x.label}))," \
+     "selectedOption:b?b.id:\"\",onChange:v=>{const p=BL.find(x=>x.id===v.data);if(!p)return;" \
+     "si(p.id);sr(p.runner===\"fex\"?1:0);clr()}},\"version\"):null," \
+-- 
+2.54.0 (Apple Git-157)
+

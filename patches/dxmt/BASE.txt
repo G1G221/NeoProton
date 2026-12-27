@@ -1,0 +1,1 @@
+Base: https://github.com/3Shain/dxmt (v0.81-ca4f7fb). Licence: LGPL-2.1. changes.diff = our changes against the base.

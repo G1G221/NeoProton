@@ -1,0 +1,237 @@
+diff --git a/src/d3d11/d3d11_context_impl.cpp b/src/d3d11/d3d11_context_impl.cpp
+index c3db7c2..ae2c695 100644
+--- a/src/d3d11/d3d11_context_impl.cpp
++++ b/src/d3d11/d3d11_context_impl.cpp
+@@ -1312,6 +1312,8 @@ public:
+     }
+     EmitOP([Primitive, StartVertexLocation, VertexCount](ArgumentEncodingContext& enc) {
+       enc.bumpVisibilityResultOffset();
++      if (unlikely(enc.currentRenderEncoder()->skip_draws))
++        return;
+       enc.resolveRenderPassBarrier();
+       auto &cmd = enc.encodeRenderCommand<wmtcmd_render_draw>();
+       cmd.type = WMTRenderCommandDraw;
+@@ -1350,6 +1352,8 @@ public:
+         StartIndexLocation * (state_.InputAssembler.IndexBufferFormat == DXGI_FORMAT_R32_UINT ? 4 : 2);
+     EmitOP([IndexType, IndexBufferOffset, Primitive, IndexCount, BaseVertexLocation](ArgumentEncodingContext &enc) {
+       enc.bumpVisibilityResultOffset();
++      if (unlikely(enc.currentRenderEncoder()->skip_draws))
++        return;
+       auto [index_buffer, index_sub_offset] = enc.currentIndexBuffer();
+       enc.resolveRenderPassBarrier();
+       auto &cmd = enc.encodeRenderCommand<wmtcmd_render_draw_indexed>();
+@@ -1391,6 +1395,8 @@ public:
+     EmitOP([Primitive, StartVertexLocation, VertexCountPerInstance, InstanceCount,
+           StartInstanceLocation](ArgumentEncodingContext &enc) {
+       enc.bumpVisibilityResultOffset();
++      if (unlikely(enc.currentRenderEncoder()->skip_draws))
++        return;
+       enc.resolveRenderPassBarrier();
+       auto &cmd = enc.encodeRenderCommand<wmtcmd_render_draw>();
+       cmd.type = WMTRenderCommandDraw;
+@@ -1438,6 +1444,8 @@ public:
+     EmitOP([IndexType, IndexBufferOffset, Primitive, InstanceCount, BaseVertexLocation, StartInstanceLocation,
+           IndexCountPerInstance](ArgumentEncodingContext &enc) {
+       enc.bumpVisibilityResultOffset();
++      if (unlikely(enc.currentRenderEncoder()->skip_draws))
++        return;
+       auto [index_buffer, index_sub_offset] = enc.currentIndexBuffer();
+       enc.resolveRenderPassBarrier();
+       auto &cmd = enc.encodeRenderCommand<wmtcmd_render_draw_indexed>();
+@@ -1635,6 +1643,8 @@ public:
+             ArgBuffer, AlignedByteOffsetForArgs, sizeof(DXMT_DRAW_INDEXED_ARGUMENTS), ResourceAccess::Read
+         );
+         enc.bumpVisibilityResultOffset();
++      if (unlikely(enc.currentRenderEncoder()->skip_draws))
++        return;
+         auto [index_buffer, index_sub_offset] = enc.currentIndexBuffer();
+         enc.resolveRenderPassBarrier();
+         auto &cmd = enc.encodeRenderCommand<wmtcmd_render_draw_indexed_indirect>();
+@@ -1673,6 +1683,8 @@ public:
+             ArgBuffer, AlignedByteOffsetForArgs, sizeof(DXMT_DRAW_ARGUMENTS), ResourceAccess::Read
+         );
+         enc.bumpVisibilityResultOffset();
++      if (unlikely(enc.currentRenderEncoder()->skip_draws))
++        return;
+         enc.resolveRenderPassBarrier();
+         auto &cmd = enc.encodeRenderCommand<wmtcmd_render_draw_indirect>();
+         cmd.type = WMTRenderCommandDrawIndirect;
+@@ -3742,6 +3754,10 @@ public:
+         bool replaced = false;
+         auto &entry = VertexBuffers.bind(slot, {pVertexBuffer}, replaced, !pVertexBuffer->hazardsFree());
+         if (!replaced) {
++          // most engines rebind the same buffer at the same offset for every draw
++          if ((!pStrides || pStrides[slot - StartSlot] == entry.Stride) &&
++              (!pOffsets || pOffsets[slot - StartSlot] == entry.Offset))
++            continue;
+           if (pStrides && pStrides[slot - StartSlot] != entry.Stride) {
+             VertexBuffers.set_dirty(slot);
+             entry.Stride = pStrides[slot - StartSlot];
+@@ -4733,6 +4749,7 @@ public:
+     EmitST([pso = std::move(pipeline)](ArgumentEncodingContext &enc) {
+       auto render_encoder = enc.currentRenderEncoder();
+       render_encoder->use_tessellation = 1;
++      render_encoder->skip_draws = false;
+       MTL_COMPILED_TESSELLATION_MESH_PIPELINE GraphicsPipeline{};
+       pso->GetPipeline(&GraphicsPipeline); // may block
+       enc.tess_num_output_control_point_element = GraphicsPipeline.NumControlPointOutputElement;
+@@ -4781,6 +4798,7 @@ public:
+     EmitST([pso = std::move(pipeline)](ArgumentEncodingContext& enc) {
+       auto render_encoder = enc.currentRenderEncoder();
+       render_encoder->use_geometry = 1;
++      render_encoder->skip_draws = false;
+       MTL_COMPILED_GRAPHICS_PIPELINE GraphicsPipeline{};
+       pso->GetPipeline(&GraphicsPipeline); // may block
+       if (!GraphicsPipeline.PipelineState)
+@@ -4838,6 +4856,11 @@ public:
+     device->CreateGraphicsPipeline(&pipelineDesc, &pipeline);
+     EmitST([pso = std::move(pipeline)](ArgumentEncodingContext& enc) {
+       MTL_COMPILED_GRAPHICS_PIPELINE GraphicsPipeline{};
++      if (unlikely(AsyncPipelineEnabled() && !pso->GetIsDone())) {
++        enc.currentRenderEncoder()->skip_draws = true;
++        return;
++      }
++      enc.currentRenderEncoder()->skip_draws = false;
+       pso->GetPipeline(&GraphicsPipeline); // may block
+       if (!GraphicsPipeline.PipelineState)
+         return;
+diff --git a/src/d3d11/d3d11_pipeline.cpp b/src/d3d11/d3d11_pipeline.cpp
+index 8ea32be..170a643 100644
+--- a/src/d3d11/d3d11_pipeline.cpp
++++ b/src/d3d11/d3d11_pipeline.cpp
+@@ -4,10 +4,36 @@
+ #include "d3d11_device.hpp"
+ #include "d3d11_shader.hpp"
+ #include "log/log.hpp"
++#include "util_env.hpp"
+ #include <atomic>
+ 
+ namespace dxmt {
+ 
++bool
++AsyncPipelineEnabled() {
++  static bool enabled = env::getEnvVar("DXMT_ASYNC_PSO") == "1";
++  return enabled;
++}
++
++/**
++Called on encoding thread: a pipeline is needed right now but not compiled yet. That's a visible hitch.
++*/
++static void
++WaitForPipeline(std::atomic_bool &ready, const char *kind) {
++  if (ready.load(std::memory_order_acquire))
++    return;
++  auto t0 = std::chrono::steady_clock::now();
++  ready.wait(false, std::memory_order_acquire);
++  auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
++  static std::atomic_uint64_t total_us = 0;
++  static std::atomic_uint32_t count = 0;
++  auto total = total_us.fetch_add(us) + us;
++  auto n = count.fetch_add(1) + 1;
++  static bool log = env::getEnvVar("DXMT_LOG_STALLS") == "1";
++  if (log)
++    WARN("pso-stall ", kind, " us=", us, " count=", n, " total_ms=", total / 1000);
++}
++
+ class MTLCompiledGraphicsPipelineImpl
+     : public MTLCompiledGraphicsPipeline {
+ public:
+@@ -47,7 +73,7 @@ public:
+   }
+ 
+   void GetPipeline(MTL_COMPILED_GRAPHICS_PIPELINE *pPipeline) final {
+-    ready_.wait(false, std::memory_order_acquire);
++    WaitForPipeline(ready_, "pso");
+     *pPipeline = {state_};
+   }
+ 
+@@ -151,7 +177,7 @@ public:
+   }
+ 
+   void GetPipeline(MTL_COMPILED_COMPUTE_PIPELINE *pPipeline) final {
+-    ready_.wait(false, std::memory_order_acquire);
++    WaitForPipeline(ready_, "pso");
+     *pPipeline = {state_};
+   }
+ 
+diff --git a/src/d3d11/d3d11_pipeline.hpp b/src/d3d11/d3d11_pipeline.hpp
+index 1a9c4f4..6d71593 100644
+--- a/src/d3d11/d3d11_pipeline.hpp
++++ b/src/d3d11/d3d11_pipeline.hpp
+@@ -140,6 +140,11 @@ template <> struct equal_to<MTL_GRAPHICS_PIPELINE_DESC> {
+ 
+ namespace dxmt {
+ 
++/**
++opt-in (DXMT_ASYNC_PSO=1): don't wait for a pipeline that isn't compiled yet, drop the draw calls
++*/
++bool AsyncPipelineEnabled();
++
+ class MTLCompiledGraphicsPipeline : public ThreadpoolWork {
+ public:
+   /**
+diff --git a/src/dxmt/dxmt_context.hpp b/src/dxmt/dxmt_context.hpp
+index eabe872..7d7a374 100644
+--- a/src/dxmt/dxmt_context.hpp
++++ b/src/dxmt/dxmt_context.hpp
+@@ -210,6 +210,7 @@ struct RenderEncoderData : EncoderData {
+   bool use_emulated_so = 0;
+   TileBarrierPSOKey tile_barrier_pso_key = {};
+   WMT::RenderPipelineState last_pso = {};
++  bool skip_draws = false;
+ };
+ 
+ struct ComputeEncoderData : EncoderData {
+diff --git a/src/dxmt/dxmt_dynamic.cpp b/src/dxmt/dxmt_dynamic.cpp
+index ce7941e..9d17a2f 100644
+--- a/src/dxmt/dxmt_dynamic.cpp
++++ b/src/dxmt/dxmt_dynamic.cpp
+@@ -32,6 +32,9 @@ DynamicBuffer::allocate(uint64_t coherent_seq_id) {
+     }
+     ret = std::move(entry.allocation);
+     fifo.pop();
++    // give back what is left over from a burst, one at a time
++    if (fifo.size() > 2 && fifo.front().will_free_at + kDynamicPoolLifetime < coherent_seq_id)
++      fifo.pop();
+     break;
+   }
+   if (!ret.ptr())
+@@ -100,6 +103,9 @@ DynamicLinearTexture::allocate(uint64_t coherent_seq_id) {
+     }
+     ret = std::move(entry.allocation);
+     fifo.pop();
++    // give back what is left over from a burst, one at a time
++    if (fifo.size() > 2 && fifo.front().will_free_at + kDynamicPoolLifetime < coherent_seq_id)
++      fifo.pop();
+     break;
+   }
+   if (!ret.ptr())
+diff --git a/src/dxmt/dxmt_dynamic.hpp b/src/dxmt/dxmt_dynamic.hpp
+index 9ee3b1d..5c0299c 100644
+--- a/src/dxmt/dxmt_dynamic.hpp
++++ b/src/dxmt/dxmt_dynamic.hpp
+@@ -5,6 +5,11 @@
+ 
+ namespace dxmt {
+ 
++/**
++A pooled allocation that hasn't been needed for this many command chunks is released
++*/
++constexpr uint64_t kDynamicPoolLifetime = 600;
++
+ class DynamicBuffer {
+ public:
+   void incRef();
+diff --git a/src/dxmt/dxmt_ring_bump_allocator.hpp b/src/dxmt/dxmt_ring_bump_allocator.hpp
+index 5c92d92..09f7a1a 100644
+--- a/src/dxmt/dxmt_ring_bump_allocator.hpp
++++ b/src/dxmt/dxmt_ring_bump_allocator.hpp
+@@ -9,7 +9,7 @@
+ 
+ namespace dxmt {
+ 
+-constexpr size_t kStagingBlockSize = 0x2000000; // 32MB
++constexpr size_t kStagingBlockSize = 0x800000; // 8MB (upstream: 32MB)
+ constexpr size_t kStagingBlockSizeForDeferredContext = 0x200000; // 2MB
+ constexpr size_t kStagingBlockLifetime = 300;
+ 

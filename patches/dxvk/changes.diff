@@ -1,0 +1,824 @@
+diff --git a/lib-a64ec/d3dcompiler_43.def b/lib-a64ec/d3dcompiler_43.def
+new file mode 100644
+index 0000000..0044380
+--- /dev/null
++++ b/lib-a64ec/d3dcompiler_43.def
+@@ -0,0 +1,26 @@
++LIBRARY d3dcompiler_43.dll
++EXPORTS
++D3DAssemble
++D3DCompile
++D3DCreateBlob
++D3DDisassemble
++D3DGetBlobPart
++D3DGetDebugInfo
++D3DGetInputAndOutputSignatureBlob
++D3DGetInputSignatureBlob
++D3DGetOutputSignatureBlob
++D3DPreprocess
++D3DReflect
++D3DStripShader
++__imp_D3DAssemble
++__imp_D3DCompile
++__imp_D3DCreateBlob
++__imp_D3DDisassemble
++__imp_D3DGetBlobPart
++__imp_D3DGetDebugInfo
++__imp_D3DGetInputAndOutputSignatureBlob
++__imp_D3DGetInputSignatureBlob
++__imp_D3DGetOutputSignatureBlob
++__imp_D3DPreprocess
++__imp_D3DReflect
++__imp_D3DStripShader
+diff --git a/lib-a64ec/d3dcompiler_43.lib b/lib-a64ec/d3dcompiler_43.lib
+new file mode 100644
+index 0000000..fac6abc
+Binary files /dev/null and b/lib-a64ec/d3dcompiler_43.lib differ
+diff --git a/lib-a64ec/libd3dcompiler_43.a b/lib-a64ec/libd3dcompiler_43.a
+new file mode 100644
+index 0000000..fac6abc
+Binary files /dev/null and b/lib-a64ec/libd3dcompiler_43.a differ
+diff --git a/lib-a64ec/libvulkan-1.a b/lib-a64ec/libvulkan-1.a
+new file mode 100644
+index 0000000..eec1dbe
+Binary files /dev/null and b/lib-a64ec/libvulkan-1.a differ
+diff --git a/lib-a64ec/vulkan-1.def b/lib-a64ec/vulkan-1.def
+new file mode 100644
+index 0000000..8f95295
+--- /dev/null
++++ b/lib-a64ec/vulkan-1.def
+@@ -0,0 +1,316 @@
++LIBRARY vulkan-1.dll
++EXPORTS
++__imp_vkAcquireNextImageKHR
++__imp_vkAllocateCommandBuffers
++__imp_vkAllocateDescriptorSets
++__imp_vkAllocateMemory
++__imp_vkBeginCommandBuffer
++__imp_vkBindBufferMemory
++__imp_vkBindImageMemory
++__imp_vkCmdBeginQuery
++__imp_vkCmdBeginRenderPass
++__imp_vkCmdBindDescriptorSets
++__imp_vkCmdBindIndexBuffer
++__imp_vkCmdBindPipeline
++__imp_vkCmdBindVertexBuffers
++__imp_vkCmdBlitImage
++__imp_vkCmdClearAttachments
++__imp_vkCmdClearColorImage
++__imp_vkCmdClearDepthStencilImage
++__imp_vkCmdCopyBuffer
++__imp_vkCmdCopyBufferToImage
++__imp_vkCmdCopyImage
++__imp_vkCmdCopyImageToBuffer
++__imp_vkCmdCopyQueryPoolResults
++__imp_vkCmdDispatch
++__imp_vkCmdDispatchIndirect
++__imp_vkCmdDraw
++__imp_vkCmdDrawIndexed
++__imp_vkCmdDrawIndexedIndirect
++__imp_vkCmdDrawIndirect
++__imp_vkCmdEndQuery
++__imp_vkCmdEndRenderPass
++__imp_vkCmdExecuteCommands
++__imp_vkCmdFillBuffer
++__imp_vkCmdNextSubpass
++__imp_vkCmdPipelineBarrier
++__imp_vkCmdPushConstants
++__imp_vkCmdResetEvent
++__imp_vkCmdResetQueryPool
++__imp_vkCmdResolveImage
++__imp_vkCmdSetBlendConstants
++__imp_vkCmdSetDepthBias
++__imp_vkCmdSetDepthBounds
++__imp_vkCmdSetEvent
++__imp_vkCmdSetLineWidth
++__imp_vkCmdSetScissor
++__imp_vkCmdSetStencilCompareMask
++__imp_vkCmdSetStencilReference
++__imp_vkCmdSetStencilWriteMask
++__imp_vkCmdSetViewport
++__imp_vkCmdUpdateBuffer
++__imp_vkCmdWaitEvents
++__imp_vkCmdWriteTimestamp
++__imp_vkCreateBuffer
++__imp_vkCreateBufferView
++__imp_vkCreateCommandPool
++__imp_vkCreateComputePipelines
++__imp_vkCreateDescriptorPool
++__imp_vkCreateDescriptorSetLayout
++__imp_vkCreateDevice
++__imp_vkCreateDisplayModeKHR
++__imp_vkCreateDisplayPlaneSurfaceKHR
++__imp_vkCreateEvent
++__imp_vkCreateFence
++__imp_vkCreateFramebuffer
++__imp_vkCreateGraphicsPipelines
++__imp_vkCreateImage
++__imp_vkCreateImageView
++__imp_vkCreateInstance
++__imp_vkCreatePipelineCache
++__imp_vkCreatePipelineLayout
++__imp_vkCreateQueryPool
++__imp_vkCreateRenderPass
++__imp_vkCreateSampler
++__imp_vkCreateSemaphore
++__imp_vkCreateShaderModule
++__imp_vkCreateSharedSwapchainsKHR
++__imp_vkCreateSwapchainKHR
++__imp_vkCreateWin32SurfaceKHR
++__imp_vkDestroyBuffer
++__imp_vkDestroyBufferView
++__imp_vkDestroyCommandPool
++__imp_vkDestroyDescriptorPool
++__imp_vkDestroyDescriptorSetLayout
++__imp_vkDestroyDevice
++__imp_vkDestroyEvent
++__imp_vkDestroyFence
++__imp_vkDestroyFramebuffer
++__imp_vkDestroyImage
++__imp_vkDestroyImageView
++__imp_vkDestroyInstance
++__imp_vkDestroyPipeline
++__imp_vkDestroyPipelineCache
++__imp_vkDestroyPipelineLayout
++__imp_vkDestroyQueryPool
++__imp_vkDestroyRenderPass
++__imp_vkDestroySampler
++__imp_vkDestroySemaphore
++__imp_vkDestroyShaderModule
++__imp_vkDestroySurfaceKHR
++__imp_vkDestroySwapchainKHR
++__imp_vkDeviceWaitIdle
++__imp_vkEndCommandBuffer
++__imp_vkEnumerateDeviceExtensionProperties
++__imp_vkEnumerateDeviceLayerProperties
++__imp_vkEnumerateInstanceExtensionProperties
++__imp_vkEnumerateInstanceLayerProperties
++__imp_vkEnumeratePhysicalDevices
++__imp_vkFlushMappedMemoryRanges
++__imp_vkFreeCommandBuffers
++__imp_vkFreeDescriptorSets
++__imp_vkFreeMemory
++__imp_vkGetBufferMemoryRequirements
++__imp_vkGetDeviceMemoryCommitment
++__imp_vkGetDeviceProcAddr
++__imp_vkGetDeviceQueue
++__imp_vkGetDisplayModePropertiesKHR
++__imp_vkGetDisplayPlaneCapabilitiesKHR
++__imp_vkGetDisplayPlaneSupportedDisplaysKHR
++__imp_vkGetEventStatus
++__imp_vkGetFenceStatus
++__imp_vkGetImageMemoryRequirements
++__imp_vkGetImageSparseMemoryRequirements
++__imp_vkGetImageSubresourceLayout
++__imp_vkGetInstanceProcAddr
++__imp_vkGetPhysicalDeviceDisplayPlanePropertiesKHR
++__imp_vkGetPhysicalDeviceDisplayPropertiesKHR
++__imp_vkGetPhysicalDeviceFeatures
++__imp_vkGetPhysicalDeviceFormatProperties
++__imp_vkGetPhysicalDeviceImageFormatProperties
++__imp_vkGetPhysicalDeviceMemoryProperties
++__imp_vkGetPhysicalDeviceProperties
++__imp_vkGetPhysicalDeviceQueueFamilyProperties
++__imp_vkGetPhysicalDeviceSparseImageFormatProperties
++__imp_vkGetPhysicalDeviceSurfaceCapabilitiesKHR
++__imp_vkGetPhysicalDeviceSurfaceFormatsKHR
++__imp_vkGetPhysicalDeviceSurfacePresentModesKHR
++__imp_vkGetPhysicalDeviceSurfaceSupportKHR
++__imp_vkGetPhysicalDeviceWin32PresentationSupportKHR
++__imp_vkGetPipelineCacheData
++__imp_vkGetQueryPoolResults
++__imp_vkGetRenderAreaGranularity
++__imp_vkGetSwapchainImagesKHR
++__imp_vkInvalidateMappedMemoryRanges
++__imp_vkMapMemory
++__imp_vkMergePipelineCaches
++__imp_vkQueueBindSparse
++__imp_vkQueuePresentKHR
++__imp_vkQueueSubmit
++__imp_vkQueueWaitIdle
++__imp_vkResetCommandBuffer
++__imp_vkResetCommandPool
++__imp_vkResetDescriptorPool
++__imp_vkResetEvent
++__imp_vkResetFences
++__imp_vkSetEvent
++__imp_vkUnmapMemory
++__imp_vkUpdateDescriptorSets
++__imp_vkWaitForFences
++vkAcquireNextImageKHR
++vkAllocateCommandBuffers
++vkAllocateDescriptorSets
++vkAllocateMemory
++vkBeginCommandBuffer
++vkBindBufferMemory
++vkBindImageMemory
++vkCmdBeginQuery
++vkCmdBeginRenderPass
++vkCmdBindDescriptorSets
++vkCmdBindIndexBuffer
++vkCmdBindPipeline
++vkCmdBindVertexBuffers
++vkCmdBlitImage
++vkCmdClearAttachments
++vkCmdClearColorImage
++vkCmdClearDepthStencilImage
++vkCmdCopyBuffer
++vkCmdCopyBufferToImage
++vkCmdCopyImage
++vkCmdCopyImageToBuffer
++vkCmdCopyQueryPoolResults
++vkCmdDispatch
++vkCmdDispatchIndirect
++vkCmdDraw
++vkCmdDrawIndexed
++vkCmdDrawIndexedIndirect
++vkCmdDrawIndirect
++vkCmdEndQuery
++vkCmdEndRenderPass
++vkCmdExecuteCommands
++vkCmdFillBuffer
++vkCmdNextSubpass
++vkCmdPipelineBarrier
++vkCmdPushConstants
++vkCmdResetEvent
++vkCmdResetQueryPool
++vkCmdResolveImage
++vkCmdSetBlendConstants
++vkCmdSetDepthBias
++vkCmdSetDepthBounds
++vkCmdSetEvent
++vkCmdSetLineWidth
++vkCmdSetScissor
++vkCmdSetStencilCompareMask
++vkCmdSetStencilReference
++vkCmdSetStencilWriteMask
++vkCmdSetViewport
++vkCmdUpdateBuffer
++vkCmdWaitEvents
++vkCmdWriteTimestamp
++vkCreateBuffer
++vkCreateBufferView
++vkCreateCommandPool
++vkCreateComputePipelines
++vkCreateDescriptorPool
++vkCreateDescriptorSetLayout
++vkCreateDevice
++vkCreateDisplayModeKHR
++vkCreateDisplayPlaneSurfaceKHR
++vkCreateEvent
++vkCreateFence
++vkCreateFramebuffer
++vkCreateGraphicsPipelines
++vkCreateImage
++vkCreateImageView
++vkCreateInstance
++vkCreatePipelineCache
++vkCreatePipelineLayout
++vkCreateQueryPool
++vkCreateRenderPass
++vkCreateSampler
++vkCreateSemaphore
++vkCreateShaderModule
++vkCreateSharedSwapchainsKHR
++vkCreateSwapchainKHR
++vkCreateWin32SurfaceKHR
++vkDestroyBuffer
++vkDestroyBufferView
++vkDestroyCommandPool
++vkDestroyDescriptorPool
++vkDestroyDescriptorSetLayout
++vkDestroyDevice
++vkDestroyEvent
++vkDestroyFence
++vkDestroyFramebuffer
++vkDestroyImage
++vkDestroyImageView
++vkDestroyInstance
++vkDestroyPipeline
++vkDestroyPipelineCache
++vkDestroyPipelineLayout
++vkDestroyQueryPool
++vkDestroyRenderPass
++vkDestroySampler
++vkDestroySemaphore
++vkDestroyShaderModule
++vkDestroySurfaceKHR
++vkDestroySwapchainKHR
++vkDeviceWaitIdle
++vkEndCommandBuffer
++vkEnumerateDeviceExtensionProperties
++vkEnumerateDeviceLayerProperties
++vkEnumerateInstanceExtensionProperties
++vkEnumerateInstanceLayerProperties
++vkEnumeratePhysicalDevices
++vkFlushMappedMemoryRanges
++vkFreeCommandBuffers
++vkFreeDescriptorSets
++vkFreeMemory
++vkGetBufferMemoryRequirements
++vkGetDeviceMemoryCommitment
++vkGetDeviceProcAddr
++vkGetDeviceQueue
++vkGetDisplayModePropertiesKHR
++vkGetDisplayPlaneCapabilitiesKHR
++vkGetDisplayPlaneSupportedDisplaysKHR
++vkGetEventStatus
++vkGetFenceStatus
++vkGetImageMemoryRequirements
++vkGetImageSparseMemoryRequirements
++vkGetImageSubresourceLayout
++vkGetInstanceProcAddr
++vkGetPhysicalDeviceDisplayPlanePropertiesKHR
++vkGetPhysicalDeviceDisplayPropertiesKHR
++vkGetPhysicalDeviceFeatures
++vkGetPhysicalDeviceFormatProperties
++vkGetPhysicalDeviceImageFormatProperties
++vkGetPhysicalDeviceMemoryProperties
++vkGetPhysicalDeviceProperties
++vkGetPhysicalDeviceQueueFamilyProperties
++vkGetPhysicalDeviceSparseImageFormatProperties
++vkGetPhysicalDeviceSurfaceCapabilitiesKHR
++vkGetPhysicalDeviceSurfaceFormatsKHR
++vkGetPhysicalDeviceSurfacePresentModesKHR
++vkGetPhysicalDeviceSurfaceSupportKHR
++vkGetPhysicalDeviceWin32PresentationSupportKHR
++vkGetPipelineCacheData
++vkGetQueryPoolResults
++vkGetRenderAreaGranularity
++vkGetSwapchainImagesKHR
++vkInvalidateMappedMemoryRanges
++vkMapMemory
++vkMergePipelineCaches
++vkQueueBindSparse
++vkQueuePresentKHR
++vkQueueSubmit
++vkQueueWaitIdle
++vkResetCommandBuffer
++vkResetCommandPool
++vkResetDescriptorPool
++vkResetEvent
++vkResetFences
++vkSetEvent
++vkUnmapMemory
++vkUpdateDescriptorSets
++vkWaitForFences
+diff --git a/lib-a64ec/vulkan-1.lib b/lib-a64ec/vulkan-1.lib
+new file mode 100644
+index 0000000..eec1dbe
+Binary files /dev/null and b/lib-a64ec/vulkan-1.lib differ
+diff --git a/meson.build b/meson.build
+index 248efdb..553e1ad 100644
+--- a/meson.build
++++ b/meson.build
+@@ -58,6 +58,8 @@ dxvk_include_path = include_directories('./include')
+ 
+ if (cpu_family == 'x86_64')
+   dxvk_library_path = meson.source_root() + '/lib'
++elif (cpu_family == 'aarch64')
++  dxvk_library_path = meson.source_root() + '/lib-a64ec'
+ else
+   dxvk_library_path = meson.source_root() + '/lib32'
+ endif
+@@ -108,7 +110,7 @@ else
+ endif
+ 
+ dxvk_version = vcs_tag(
+-  command: ['git', 'describe', '--dirty=+'],
++  command: ['git', 'describe', '--dirty=-neo'],
+   input:  'version.h.in',
+   output: 'version.h',
+ )
+diff --git a/neo-arm64ec.txt b/neo-arm64ec.txt
+new file mode 100644
+index 0000000..97d1b3e
+--- /dev/null
++++ b/neo-arm64ec.txt
+@@ -0,0 +1,13 @@
++[binaries]
++c = 'arm64ec-w64-mingw32-clang'
++cpp = 'arm64ec-w64-mingw32-clang++'
++ar = 'arm64ec-w64-mingw32-ar'
++strip = 'arm64ec-w64-mingw32-strip'
++windres = 'arm64ec-w64-mingw32-windres'
++[properties]
++needs_exe_wrapper = true
++[host_machine]
++system = 'windows'
++cpu_family = 'aarch64'
++cpu = 'aarch64'
++endian = 'little'
+diff --git a/neo-i686.txt b/neo-i686.txt
+new file mode 100644
+index 0000000..59377d1
+--- /dev/null
++++ b/neo-i686.txt
+@@ -0,0 +1,13 @@
++[binaries]
++c = 'i686-w64-mingw32-clang'
++cpp = 'i686-w64-mingw32-clang++'
++ar = 'i686-w64-mingw32-ar'
++strip = 'i686-w64-mingw32-strip'
++windres = 'i686-w64-mingw32-windres'
++[properties]
++needs_exe_wrapper = true
++[host_machine]
++system = 'windows'
++cpu_family = 'x86'
++cpu = 'x86'
++endian = 'little'
+diff --git a/src/d3d10/d3d10_interfaces.h b/src/d3d10/d3d10_interfaces.h
+index aa028ab..1d798af 100644
+--- a/src/d3d10/d3d10_interfaces.h
++++ b/src/d3d10/d3d10_interfaces.h
+@@ -5,5 +5,5 @@
+ #ifdef _MSC_VER
+ struct __declspec(uuid("0803425a-57f5-4dd6-9465-a87570834a08")) ID3D10StateBlock;
+ #else
+-__CRT_UUID_DECL(ID3D10StateBlock, 0x0803425a,0x57f5,0x4dd6,0x94,0x65,0xa8,0x75,0x70,0x83,0x4a,0x08);
++// provided by newer MinGW headers: __CRT_UUID_DECL(ID3D10StateBlock, 0x0803425a,0x57f5,0x4dd6,0x94,0x65,0xa8,0x75,0x70,0x83,0x4a,0x08);
+ #endif
+diff --git a/src/d3d9/d3d9_device.cpp b/src/d3d9/d3d9_device.cpp
+index 734a7a0..8be92df 100644
+--- a/src/d3d9/d3d9_device.cpp
++++ b/src/d3d9/d3d9_device.cpp
+@@ -4822,7 +4822,7 @@ namespace dxvk {
+ 
+     // Round to nearest
+     _controlfp(_RC_NEAR, _MCW_RC);
+-#elif (defined(__GNUC__) || defined(__MINGW32__)) && (defined(__i386__) || defined(__x86_64__) || defined(__ia64))
++#elif !defined(DXVK_ARCH_ARM) && (defined(__GNUC__) || defined(__MINGW32__)) && (defined(__i386__) || defined(__x86_64__) || defined(__ia64))
+     // For GCC/MinGW we can use inline asm to set it.
+     // This only works for x86 and x64 processors however.
+ 
+diff --git a/src/d3d9/d3d9_include.h b/src/d3d9/d3d9_include.h
+index 8762265..07faba0 100644
+--- a/src/d3d9/d3d9_include.h
++++ b/src/d3d9/d3d9_include.h
+@@ -79,10 +79,7 @@
+ 
+ // MinGW headers are broken. Who'dve guessed?
+ #ifndef _MSC_VER
+-typedef struct _D3DDEVINFO_RESOURCEMANAGER
+-{
+-  char dummy;
+-} D3DDEVINFO_RESOURCEMANAGER, * LPD3DDEVINFO_RESOURCEMANAGER;
++/* newer MinGW headers define D3DDEVINFO_RESOURCEMANAGER */
+ 
+ #ifndef __WINE__
+ extern "C" WINUSERAPI WINBOOL WINAPI SetProcessDPIAware(VOID);
+diff --git a/src/dxvk/hud/dxvk_hud.cpp b/src/dxvk/hud/dxvk_hud.cpp
+index 003c191..f3caab5 100644
+--- a/src/dxvk/hud/dxvk_hud.cpp
++++ b/src/dxvk/hud/dxvk_hud.cpp
+@@ -46,6 +46,7 @@ namespace dxvk::hud {
+     addItem<HudCsThreadItem>("cs", -1, device);
+     addItem<HudGpuLoadItem>("gpuload", -1, device);
+     addItem<HudCompilerActivityItem>("compiler", -1, device);
++    addItem<HudNeoItem>("neo", -1);
+   }
+   
+   
+diff --git a/src/dxvk/hud/dxvk_hud_item.cpp b/src/dxvk/hud/dxvk_hud_item.cpp
+index d236287..7e1488b 100644
+--- a/src/dxvk/hud/dxvk_hud_item.cpp
++++ b/src/dxvk/hud/dxvk_hud_item.cpp
+@@ -1,3 +1,7 @@
++#include <cstdio>
++#include <cstdlib>
++#include <ctime>
++#include <cmath>
+ #include "dxvk_hud_item.h"
+ 
+ #include <iomanip>
+@@ -43,6 +47,8 @@ namespace dxvk::hud {
+       pos = end + 1;
+     }
+ 
++    m_enabled.insert("neo");   // NeoHUD rows always (draws nothing unless NeoHUD.app writes the file)
++
+     if (m_enabled.find("full") != m_enabled.end())
+       m_enableFull = true;
+     
+@@ -719,4 +725,177 @@ namespace dxvk::hud {
+     return position;
+   }
+ 
++  HudNeoItem::HudNeoItem() {
++    Logger::info("NeoHUD: in-game item enabled");
++  }
++  HudNeoItem::~HudNeoItem() { }
++
++  // sRGB hex -> linear colour (the HUD shaders convert back to sRGB)
++  static float neoLin(unsigned c) {
++    float v = c / 255.0f;
++    return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f);
++  }
++  static HudColor neoColor(const std::string& hex, float a = 1.0f) {
++    unsigned v = std::strtoul(hex.c_str(), nullptr, 16);
++    return { neoLin((v >> 16) & 0xff), neoLin((v >> 8) & 0xff), neoLin(v & 0xff), a };
++  }
++  static std::vector<std::string> neoSplit(const std::string& s) {
++    std::vector<std::string> out; size_t p = 0;
++    for (;;) { size_t q = s.find('|', p); out.push_back(s.substr(p, q == std::string::npos ? q : q - p));
++               if (q == std::string::npos) break; p = q + 1; }
++    return out;
++  }
++
++  void HudNeoItem::readFile() {
++    // Line 1: unix time of the write. Then: OPT|key|value, TITLE|text,
++    // or ROW|RRGGBB|LABEL|v1|u1|v2|u2.
++    FILE* f = std::fopen("Z:\\tmp\\neohud.txt", "rb");
++    bool was = m_active;
++    if (!f) {
++      if (was || !m_logged) Logger::info("NeoHUD: cannot open Z:\\tmp\\neohud.txt");
++      m_logged = true;
++      std::lock_guard<dxvk::mutex> lock(m_mutex);
++      m_active = false; m_rows.clear();
++      return;
++    }
++    char buf[512];
++    long long stamp = 0;
++    if (std::fgets(buf, sizeof(buf), f)) stamp = std::atoll(buf);
++    long long now = (long long)std::time(nullptr);
++    std::vector<Row> rows;
++    std::string title, corner = "topLeft";
++    float scale = 1.0f; bool bg = true, graph = true;
++    bool fresh = stamp > 0 && now - stamp <= 3;
++    while (fresh && std::fgets(buf, sizeof(buf), f)) {
++      std::string l(buf);
++      while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
++      auto p = neoSplit(l);
++      if (p[0] == "TITLE" && p.size() >= 2) title = p[1];
++      else if (p[0] == "OPT" && p.size() >= 3) {
++        if (p[1] == "scale") scale = float(std::atof(p[2].c_str()));
++        if (p[1] == "corner") corner = p[2];
++        if (p[1] == "background") bg = p[2] == "1";
++        if (p[1] == "graph") graph = p[2] == "1";
++      } else if (p[0] == "ROW" && p.size() >= 5) {
++        Row r; r.color = p[1]; r.label = p[2]; r.v1 = p[3]; r.u1 = p[4];
++        if (p.size() >= 7) { r.v2 = p[5]; r.u2 = p[6]; }
++        rows.push_back(r);
++      }
++    }
++    std::fclose(f);
++    if (scale < 0.5f || scale > 3.0f) scale = 1.0f;
++    {
++      std::lock_guard<dxvk::mutex> lock(m_mutex);
++      m_active = fresh; m_rows = std::move(rows); m_title = title;
++      m_scale = scale; m_corner = corner; m_bg = bg; m_graph = graph;
++    }
++    if (was != fresh || !m_logged)
++      Logger::info(str::format("NeoHUD: data ", fresh ? "fresh" : "stale", " stamp=", stamp, " now=", now));
++    m_logged = true;
++  }
++
++  void HudNeoItem::update(dxvk::high_resolution_clock::time_point time) {
++    double ft = std::chrono::duration<double, std::milli>(time - m_lastFrame).count();
++    m_lastFrame = time;
++    m_frames += 1; m_ftSum += ft;
++    m_ftData[m_ftIndex] = float(ft);
++    m_ftIndex = (m_ftIndex + 1) % NumFrames;
++    auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(time - m_lastUpdate).count();
++    if (elapsed >= 500'000) {
++      std::string fps = std::to_string((int)std::lround(1e6 * m_frames / double(elapsed)));
++      char t[32]; std::snprintf(t, sizeof(t), "%.1f", m_ftSum / std::max(1u, m_frames));
++      { std::lock_guard<dxvk::mutex> lock(m_mutex); m_fps = fps; m_ft = t; }
++      m_frames = 0; m_ftSum = 0;
++      m_lastUpdate = time;
++      readFile();
++    }
++  }
++
++  HudPos HudNeoItem::render(HudRenderer& renderer, HudPos position) {
++    std::lock_guard<dxvk::mutex> lock(m_mutex);
++    if (!m_active) return position;
++
++    // Same look as the NeoHUD desktop window: dark panel, coloured labels,
++    // right-aligned white numbers, small grey units, frametime graph.
++    const float k = m_scale;
++    const float S = 16.0f * k, US = 10.0f * k, TS = 11.0f * k;   // text sizes
++    const float cw = 0.75f, pad = 9.0f * k, rowH = 22.0f * k;     // font advance = 0.75 * size
++    const float labelW = 4.0f * cw * S + 10.0f * k, valW = 5.0f * cw * S, unitW = 3.0f * cw * US + 8.0f * k;
++    const float graphH = m_graph ? 34.0f * k : 0.0f;
++    const float W = pad * 2 + labelW + 2 * (valW + unitW);
++    float H = pad * 2 + (m_rows.size() + 1) * rowH + (m_title.empty() ? 0 : 16.0f * k) + (m_graph ? graphH + 6.0f * k : 0);
++
++    VkExtent2D ext = renderer.surfaceSize();
++    float sw = ext.width / std::max(renderer.scale(), 0.01f), sh = ext.height / std::max(renderer.scale(), 0.01f);
++    float m = 12.0f;
++    float x0 = (m_corner.find("Right") != std::string::npos) ? sw - W - m : m;
++    float y0 = (m_corner.rfind("bottom", 0) == 0) ? sh - H - m : m;
++
++    if (m_bg) {
++      HudGraphPoint bgp[2];
++      for (auto& p : bgp) { p.value = 1.0f; p.color = { 0, 0, 0, 120 }; }
++      renderer.drawGraph({ x0, y0 }, { W, H }, 2, bgp);
++    }
++
++    auto text = [&] (float size, float x, float y, HudColor c, const std::string& s) {
++      renderer.drawText(size, { x + 1.0f, y + 1.0f }, { 0.0f, 0.0f, 0.0f, 0.85f * c.a }, s);   // drop shadow
++      renderer.drawText(size, { x, y }, c, s);
++    };
++    const HudColor white = { 1.0f, 1.0f, 1.0f, 1.0f }, grey = neoColor("C8C8C8");
++
++    float y = y0 + pad;
++    if (!m_title.empty()) {
++      y += TS;
++      text(TS, x0 + pad, y, neoColor("D0D0D0"), m_title);
++      y += 16.0f * k - TS;
++    }
++
++    auto row = [&] (const Row& r) {
++      float base = y + S + 2.0f * k;
++      HudColor lc = neoColor(r.color);
++      text(S, x0 + pad, base, lc, r.label);
++      text(S, x0 + pad + 0.6f, base, lc, r.label);   // faux bold
++      float x = x0 + pad + labelW;
++      auto cell = [&] (const std::string& v, const std::string& u) {
++        if (v.empty()) return;
++        float vw = cw * S * float(v.size());
++        HudColor vc = white;
++        if (u == "C" && std::atoi(v.c_str()) >= 95) vc = neoColor("FF4D40");
++        text(S, x + valW - vw, base, vc, v);
++        if (!u.empty()) text(US, x + valW + 4.0f * k, base, grey, u);
++        x += valW + unitW;
++      };
++      cell(r.v1, r.u1);
++      cell(r.v2, r.u2);
++      y += rowH;
++    };
++    for (const auto& r : m_rows) row(r);
++    Row fps; fps.color = "FFD133"; fps.label = "FPS"; fps.v1 = m_fps; fps.v2 = m_ft; fps.u2 = "ms";
++    row(fps);
++
++    if (m_graph) {
++      // frametime of the last frames: yellow, red where a frame took over 2x the average
++      std::array<HudGraphPoint, NumFrames> pts;
++      float avg = 0.0f, mx = 1.0f;
++      for (float v : m_ftData) { avg += v; mx = std::max(mx, v); }
++      avg /= float(NumFrames);
++      float top = std::max(33.4f, std::max(mx, avg * 2.0f) * 1.1f);
++      for (size_t i = 0; i < NumFrames; i++) {
++        float v = m_ftData[(m_ftIndex + i) % NumFrames];
++        pts[i].value = std::max(std::min(v / top, 1.0f), 0.03f);
++        bool spike = v > 2.0f * avg && v > 20.0f;
++        pts[i].color = spike ? HudNormColor{ 255, 60, 50, 255 } : HudNormColor{ 255, 200, 40, 255 };
++      }
++      HudGraphPoint gbg[2];
++      for (auto& p : gbg) { p.value = 1.0f; p.color = { 6, 6, 6, 70 }; }
++      float gx = x0 + pad, gy = y + 4.0f * k, gw = W - 2 * pad;
++      renderer.drawGraph({ gx, gy }, { gw, graphH }, 2, gbg);
++      renderer.drawGraph({ gx, gy }, { gw, graphH }, pts.size(), pts.data());
++      char t[16]; std::snprintf(t, sizeof(t), "%.0f ms", top);
++      text(9.0f * k, gx + 3.0f, gy + 10.0f * k, grey, t);
++    }
++
++    return position;
++  }
++
+ }
+diff --git a/src/dxvk/hud/dxvk_hud_item.h b/src/dxvk/hud/dxvk_hud_item.h
+index 275461c..9e1203b 100644
+--- a/src/dxvk/hud/dxvk_hud_item.h
++++ b/src/dxvk/hud/dxvk_hud_item.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include <array>
+ #include <string>
+ #include <unordered_map>
+ #include <unordered_set>
+@@ -461,4 +462,35 @@ namespace dxvk::hud {
+ 
+   };
+ 
+-}
+\ No newline at end of file
++  /**
++   * \brief NeoHUD item: RivaTuner-style lines from Z:\tmp\neohud.txt
++   *        (written by NeoHUD.app on the Mac) plus FPS / frametime.
++   *        Draws nothing while the file is missing or older than 3 s.
++   */
++  class HudNeoItem : public HudItem {
++    constexpr static size_t NumFrames = 160;
++  public:
++    HudNeoItem();
++    ~HudNeoItem();
++    void update(dxvk::high_resolution_clock::time_point time);
++    HudPos render(HudRenderer& renderer, HudPos position);
++  private:
++    struct Row { std::string color, label, v1, u1, v2, u2; };
++    std::vector<Row> m_rows;
++    std::string m_title, m_corner = "topLeft";
++    float m_scale = 1.0f;
++    bool m_bg = true, m_graph = true;
++    bool m_active = false;
++    bool m_logged = false;
++    dxvk::mutex m_mutex;
++    uint32_t m_frames = 0;
++    double m_ftSum = 0.0;
++    std::string m_fps = "--", m_ft = "";
++    std::array<float, NumFrames> m_ftData = { };
++    size_t m_ftIndex = 0;
++    dxvk::high_resolution_clock::time_point m_lastFrame = dxvk::high_resolution_clock::now();
++    dxvk::high_resolution_clock::time_point m_lastUpdate = dxvk::high_resolution_clock::now();
++    void readFile();
++  };
++
++}
+diff --git a/src/util/config/config.cpp b/src/util/config/config.cpp
+index 860debf..f769adc 100644
+--- a/src/util/config/config.cpp
++++ b/src/util/config/config.cpp
+@@ -1,3 +1,4 @@
++#include <algorithm>
+ #include <array>
+ #include <fstream>
+ #include <sstream>
+diff --git a/src/util/sync/sync_spinlock.h b/src/util/sync/sync_spinlock.h
+index 2715792..cfddcc1 100644
+--- a/src/util/sync/sync_spinlock.h
++++ b/src/util/sync/sync_spinlock.h
+@@ -21,7 +21,11 @@ namespace dxvk::sync {
+   void spin(uint32_t spinCount, const Fn& fn) {
+     while (unlikely(!fn())) {
+       for (uint32_t i = 1; i < spinCount; i++) {
++        #if defined(DXVK_ARCH_ARM)
++        __asm__ __volatile__("yield");
++        #else
+         _mm_pause();
++        #endif
+         if (fn())
+           return;
+       }
+diff --git a/src/util/util_bit.h b/src/util/util_bit.h
+index 7682ace..a492918 100644
+--- a/src/util/util_bit.h
++++ b/src/util/util_bit.h
+@@ -1,6 +1,12 @@
+ #pragma once
+ 
+-#ifndef _MSC_VER
++#if defined(__aarch64__) || defined(__arm64ec__) || defined(_M_ARM64EC)
++#define DXVK_ARCH_ARM 1
++#endif
++
++#if defined(DXVK_ARCH_ARM)
++#include <cstring>
++#elif !defined(_MSC_VER)
+ #if defined(__WINE__) && defined(__clang__)
+ #pragma push_macro("_WIN32")
+ #undef _WIN32
+@@ -51,7 +57,9 @@ namespace dxvk::bit {
+   }
+   
+   inline uint32_t tzcnt(uint32_t n) {
+-    #if defined(_MSC_VER) && !defined(__clang__)
++    #if defined(DXVK_ARCH_ARM)
++    return n != 0 ? __builtin_ctz(n) : 32;
++    #elif defined(_MSC_VER) && !defined(__clang__)
+     return _tzcnt_u32(n);
+     #elif defined(__BMI__)
+     return __tzcnt_u32(n);
+@@ -97,7 +105,9 @@ namespace dxvk::bit {
+   }
+ 
+   inline uint32_t lzcnt(uint32_t n) {
+-    #if (defined(_MSC_VER) && !defined(__clang__)) || defined(__LZCNT__)
++    #if defined(DXVK_ARCH_ARM)
++    return n != 0 ? __builtin_clz(n) : 32;
++    #elif (defined(_MSC_VER) && !defined(__clang__)) || defined(__LZCNT__)
+     return _lzcnt_u32(n);
+     #elif defined(__GNUC__) || defined(__clang__)
+     return n != 0 ? __builtin_clz(n) : 32;
+@@ -144,7 +154,7 @@ namespace dxvk::bit {
+   template<typename T>
+   bool bcmpeq(const T* a, const T* b) {
+     static_assert(alignof(T) >= 16);
+-    #if defined(__GNUC__) || defined(__clang__) || defined(_MSC_VER)
++    #if !defined(DXVK_ARCH_ARM) && (defined(__GNUC__) || defined(__clang__) || defined(_MSC_VER))
+     auto ai = reinterpret_cast<const __m128i*>(a);
+     auto bi = reinterpret_cast<const __m128i*>(b);
+ 
+diff --git a/src/util/util_vector.h b/src/util/util_vector.h
+index 77cdf29..ab3d81b 100644
+--- a/src/util/util_vector.h
++++ b/src/util/util_vector.h
+@@ -151,10 +151,15 @@ namespace dxvk {
+ 
+   inline Vector4 replaceNaN(Vector4 a) {
+     Vector4 result;
++    #if defined(DXVK_ARCH_ARM)
++    for (int i = 0; i < 4; i++)
++      result.data[i] = a.data[i] == a.data[i] ? a.data[i] : 0.0f;
++    #else
+     __m128 value = _mm_load_ps(a.data);
+     __m128 mask  = _mm_cmpeq_ps(value, value);
+            value = _mm_and_ps(value, mask);
+     _mm_store_ps(result.data, value);
++    #endif
+     return result;
+   }
+ 

@@ -1,0 +1,13 @@
+"compatibilitytools"
+{
+  "compat_tools"
+  {
+    "neoproton-vac"
+    {
+      "install_path" "."
+      "display_name" "NeoProton 11 VAC"
+      "from_oslist" "windows"
+      "to_oslist" "macos"
+    }
+  }
+}

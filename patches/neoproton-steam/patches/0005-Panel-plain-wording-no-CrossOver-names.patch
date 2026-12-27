@@ -1,0 +1,67 @@
+From f062a2b95b6b62428d4b65f59d552fbe2e8586a1 Mon Sep 17 00:00:00 2001
+From: G1G221 <G1G221@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 00:33:28 +0200
+Subject: [PATCH] Panel: plain wording, no CrossOver names
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ dylib/feats/webpatch.c                 | 8 ++++----
+ dylib/tests/panel-behavior/defaults.js | 2 +-
+ dylib/tests/panel-behavior/fex.js      | 2 +-
+ 3 files changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/dylib/feats/webpatch.c b/dylib/feats/webpatch.c
+index b9b9afd..aa80c95 100644
+--- a/dylib/feats/webpatch.c
++++ b/dylib/feats/webpatch.c
+@@ -1665,9 +1665,9 @@ static int out_expand(np_out_t *o, const char *replace, const np_cap_t *caps) {
+ #define NP_FIX_MARK_DESC "By default, a plugin in a game's Compatibility pane shows an alert if its author specified that the game needs it to work correctly, or that it fixes issues with the game. This option turns those alerts off."
+ 
+ #define NP_COMPAT_HINT NP_WEB_TEXT( \
+-    "Enable CrossOver under Properties > Compatibility to install and run the Windows version.", \
+-    "请在“属性 > 兼容性”中启用 CrossOver，以安装并运行 Windows 版本。", \
+-    "Abilita CrossOver in Propriet\\u00e0 > Compatibilit\\u00e0 per installare e avviare la versione Windows.")
++    "Choose NeoProton under Properties > Compatibility to install and run the Windows version.", \
++    "请在“属性 > 兼容性”中选择 NeoProton，以安装并运行 Windows 版本。", \
++    "Scegli NeoProton in Propriet\\u00e0 > Compatibilit\\u00e0 per installare e avviare la versione Windows.")
+ 
+ #define NP_IMAGE_FILES_LABEL NP_WEB_TEXT( \
+     "Image Files (*.tga,*.png,*.exe)", "图像文件 (*.tga,*.png,*.exe)", "File immagine (*.tga,*.png,*.exe)")
+@@ -2094,7 +2094,7 @@ static int out_expand(np_out_t *o, const char *replace, const np_cap_t *caps) {
+     "selectedOption:\"auto\"===G(\"CX_X86_EMULATOR\")?\"\":G(\"CX_X86_EMULATOR\")," \
+     "onChange:v=>s([[\"CX_X86_EMULATOR\",w(\"CX_X86_EMULATOR\",v.data||\"auto\",\"auto\")]])},\"CX_X86_EMULATOR\")," \
+     "D(\"FEX_X87REDUCEDPRECISION\"," \
+-    "\"Reduced x87 Precision (Reducing precision improves game performance, is enabled by default in CrossOver Preview)\")]},\"fex\")," \
++    "\"Reduced x87 Precision (faster; turn it off if a game behaves strangely)\")]},\"fex\")," \
+     "npCx&&(0," RT ".jsxs)(" BARREL ".XY,{label:npL(\"Graphics\",\"图形\",\"Grafica\"),children:[" \
+     "(0," RT ".jsx)(" BARREL ".m,{rgOptions:B,selectedOption:bsel," \
+     "onChange:v=>{const{bk,vp}=bpick(v.data);" \
+diff --git a/dylib/tests/panel-behavior/defaults.js b/dylib/tests/panel-behavior/defaults.js
+index a2697f3..bce377a 100644
+--- a/dylib/tests/panel-behavior/defaults.js
++++ b/dylib/tests/panel-behavior/defaults.js
+@@ -6,7 +6,7 @@ if (!emit) { console.error('usage: defaults.js <emit>'); process.exit(2); }
+ 
+ const FEX_TOOLS = ['notproton-fex'];
+ const AVX = 'Advertise AVX2 to Rosetta';
+-const X87 = 'Reduced x87 Precision (Reducing precision improves game performance, is enabled by default in CrossOver Preview)';
++const X87 = 'Reduced x87 Precision (faster; turn it off if a game behaves strangely)';
+ const SAVED = {
+   rosetta: { CX_GRAPHICS_BACKEND: 'dxmt', MTL_HUD_ENABLED: '1', ROSETTA_ADVERTISE_AVX: '0',
+              DXMT_METALFX_SPATIAL_SWAPCHAIN: '1', DXMT_CONFIG: 'd3d11.metalSpatialUpscaleFactor=1.5' },
+diff --git a/dylib/tests/panel-behavior/fex.js b/dylib/tests/panel-behavior/fex.js
+index 458099f..1dd1baf 100644
+--- a/dylib/tests/panel-behavior/fex.js
++++ b/dylib/tests/panel-behavior/fex.js
+@@ -9,7 +9,7 @@ const emit = process.argv[2];
+ if (!emit) { console.error('usage: fex.js <emit>'); process.exit(2); }
+ 
+ const AVX = 'Advertise AVX2 to Rosetta';
+-const X87 = 'Reduced x87 Precision (Reducing precision improves game performance, is enabled by default in CrossOver Preview)';
++const X87 = 'Reduced x87 Precision (faster; turn it off if a game behaves strangely)';
+ 
+ // The hook passes only FEX tools; notproton-rosetta stands for a Rosetta tool next to it.
+ const FEX_TOOLS = ['notproton-fex'];
+-- 
+2.54.0 (Apple Git-157)
+

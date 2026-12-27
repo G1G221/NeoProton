@@ -1,0 +1,22 @@
+#!/bin/sh
+# quiet-apps <pid>: while process <pid> (a game's launcher) lives, keep other heavy apps on the E-cores at low
+# clocks, so the P-cores and the chip's heat budget are left to the game. No admin rights; everything is put
+# back at the end, even if the game or its launcher is killed. NEO_QUIET=0 turns it off.
+# Not touched: Steam itself (network, cloud), the system, calls and music, and a browser that is playing something.
+game=$1; list=$(mktemp -t neoquiet) || exit 0
+undo() { sort -u "$list" | while read -r p; do /usr/sbin/taskpolicy -B -p "$p" 2>/dev/null; done; rm -f "$list"; exit 0; }
+trap undo INT TERM HUP
+apps='/Steam Helper\.app/|/Claude\.app/|/claude\.app/|/Antigravity[^/]*\.app/'
+web='/Safari\.app/|com\.apple\.WebKit\.WebContent|/Google Chrome[^/]*\.app/|/Firefox\.app/'
+n=0
+while kill -0 "$game" 2>/dev/null; do
+  if [ $((n % 10)) = 0 ]; then
+    pat=$apps
+    /usr/bin/pmset -g assertions 2>/dev/null | grep -qE '\((Safari|Google Chrome|firefox)[^)]*\).*(playback|[Aa]udio|[Vv]ideo)' || pat="$apps|$web"
+    ps -xo pid=,command= -u "$(id -u)" | grep -E "$pat" | grep -vE 'grep|quiet-apps|NeoWine/' | while read -r p _; do
+      grep -qx "$p" "$list" || { /usr/sbin/taskpolicy -b -p "$p" 2>/dev/null && echo "$p" >> "$list"; }
+    done
+  fi
+  n=$((n + 1)); sleep 2
+done
+undo

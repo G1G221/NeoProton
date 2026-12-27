@@ -1,0 +1,331 @@
+#!/bin/sh
+# neovac: VAC games through the real Windows Steam, on our own Wine + FEX (NeoWine), with no window.
+#   neovac launch <appid> [game args]   start Steam hidden if needed, then hand it the game
+#   neovac start | stop | status | watch
+#   neovac link <appid> | unlink <appid>  give Windows Steam a game Mac Steam installed (done by launch), or undo it
+# Windows Steam itself is never changed: only its documented command-line options are used.
+#   neovac setup                         install Windows Steam from Valve and sign in (launch does it when needed)
+NW="$HOME/Library/Application Support/NeoWine"
+R="${NEOWINE_RUNNER:-$NW/runners/neoproton-vac}"
+export WINEPREFIX="${NEO_VAC_PREFIX:-$NW/vac-pfx}"
+export WINELOADER="$R/lib/wine/aarch64-unix/wine.app/Contents/MacOS/wine" WINESERVER="$R/bin/wineserver"
+export PROTON_DISABLE_LSTEAMCLIENT=1       # real steamclient: no Proton bridge in this prefix
+export WINEDEBUG="${WINEDEBUG:--all}" WINEMSYNC=1
+export NEO_HIDE_STEAM=1   # libneodirect: no Dock icon, menu bar or focus for Windows Steam processes
+NH="${NEOPROTON_HOME:-$HOME/Library/Application Support/NeoProton}"
+KEEP_MIN="${NEO_VAC_KEEP_MIN:-10}"        # minutes Steam stays after the last game quits, so a new start takes
+                                          # seconds instead of a full Steam start (0 = shut down at once)
+SD="$WINEPREFIX/drive_c/Program Files (x86)/Steam"
+S='C:\Program Files (x86)\Steam\steam.exe'
+log="${NEO_VAC_LOG:-$HOME/Library/Logs/NeoVAC.log}"
+here=$(cd -- "$(dirname -- "$0")" && pwd)
+CXT="$NH/bin"
+# NEO_LEGACY=1: the old routing to third-party layers, from a personal file that is not part of NeoProton
+legacy=""
+[ -n "${NEO_LEGACY:-}" ] || NEO_LEGACY=$(sed -n 's/^NEO_LEGACY=//p' "$NH/conf/graphics" 2>/dev/null | tail -1)   # the Mac-wide choice
+if [ "${NEO_LEGACY:-0}" = 1 ] && [ -f "$NH/legacy/neovac.sh" ]; then . "$NH/legacy/neovac.sh"; legacy=1; fi
+[ -n "$legacy" ] || export VK_DRIVER_FILES="${VK_DRIVER_FILES:-$NH/vulkan/none.json}"   # no Vulkan driver (see neoproton/run)
+say() { echo "$(date '+%F %T') $*" >> "$log"; }
+if [ -z "$legacy" ]; then   # where our graphics DLLs write their logs (Windows Steam passes this on to the game)
+  export NEO_D3D9_LOG="${NEO_D3D9_LOG:-Z:$(printf '%s' "$HOME" | tr / '\\')\\Library\\Logs\\NeoD3D9.log}"
+  export NEOMETAL_LOG="${NEOMETAL_LOG:-$HOME/Library/Logs/NeoMetal.log}"
+  export NEOMETAL_D3D11_LOG="${NEOMETAL_D3D11_LOG:-Z:$(printf '%s' "$HOME" | tr / '\\')\\Library\\Logs\\NeoMetalD3D11.log}"
+fi
+# Documented options only. -silent: no window; friends/chat UI off; CEF without GPU (Steam's UI is never shown).
+STEAM_OPTS="${NEO_VAC_STEAM_OPTS:--silent -cef-in-process-gpu -cef-disable-gpu -nofriendsui -nochatui -cef-disable-breakpad}"
+
+# Our wineserver binary also serves NeoProton games, so a process is ours only if it works inside this prefix.
+# A game Mac Steam installed runs from its own folder (linked into this prefix, see link_game), and macOS
+# reports the real folder as its working directory: such a folder counts as this prefix too.
+LINKED="$WINEPREFIX/.neovac-linked"   # one file per app id linked here, holding the Mac folder
+in_prefix() {
+  cwd=$(lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')
+  case "$cwd/" in "$WINEPREFIX"/*) return 0 ;; esac
+  for lf in "$LINKED"/*; do
+    [ -f "$lf" ] || continue
+    case "$cwd/" in "$(cat "$lf")"/*) return 0 ;; esac
+  done
+  return 1
+}
+running() { for p in $(pgrep -f '^C:.Program Files .x86..Steam.steam.exe'); do in_prefix "$p" && return 0; done; return 1; }
+game_pids() { ps -axo pid=,command= | grep -i 'steamapps.common.' | grep -iv 'steamwebhelper\|grep' | awk '{print $1}' | while read -r p; do in_prefix "$p" && echo "$p"; done; }
+
+# 64-bit games run as x86-64 under FEX (ARM64EC); the DLLs live in aarch64-windows like CrossOver's.
+place() {   # src dst [keepmark]
+  [ -f "$1" ] || return 0
+  if [ -f "$2" ] && cmp -s "$1" "$2.neo-src" 2>/dev/null; then return 0; fi
+  rm -f "$2" "$2.neo-src"; cp "$1" "$2" && cp "$1" "$2.neo-src"
+  if [ "${3:-}" != keepmark ] && [ "$(dd if="$2" bs=1 skip=64 count=16 2>/dev/null)" = "Wine builtin DLL" ]; then
+    dd if=/dev/zero of="$2" bs=1 seek=64 count=16 conv=notrunc 2>/dev/null
+  fi
+}
+prepare() {
+  s32="$WINEPREFIX/drive_c/windows/system32"; w64="$WINEPREFIX/drive_c/windows/syswow64"
+  reg="$here/appdefaults.reg"
+  # Unicode library (ICU) as in Proton: .NET 5+ games need it
+  for f in icuin68 icuuc68 icudt68; do for p in "x86_64-windows:$s32" "i386-windows:$w64"; do
+    i="$R/lib/wine/icu/${p%%:*}/$f.dll"; d="${p#*:}"
+    [ -f "$i" ] && [ -d "$d" ] && [ "$(readlink "$d/$f.dll" 2>/dev/null)" != "$i" ] && ln -sf "$i" "$d/$f.dll"
+  done; done
+  for f in xtajit xtajit64; do [ -d "$s32" ] && place "$R/lib/wine/aarch64-windows/$f.dll" "$s32/$f.dll" keepmark; done   # current FEX
+  if [ -n "$legacy" ]; then legacy_vac_prepare
+  else   # our own graphics stack (NeoD3D9, nmd3d11, NeoMetal); 64-bit: ARM64X DLLs, native code for x86-64 games
+    for a in i386-windows aarch64-windows; do
+      [ $a = i386-windows ] && d="$w64" || d="$s32"; N="$NH/dll/neometal/$a"
+      for f in d3d11 dxgi d3d10core nmd3d11; do place "$N/$f.dll" "$d/$f.dll"; done
+      place "$N/neometal.dll" "$d/neometal.dll" keepmark
+      place "$NH/dll/neod3d9/$a/d3d9.dll" "$d/d3d9.dll"
+      place "$NH/dll/neod3d9/$a/d3d8.dll" "$d/d3d8.dll"
+    done
+  fi
+  # Sync per-program FEX configs (read from ~/.fex-emu/AppConfig/<exe>.json).
+  if [ -d "$NH/fex/AppConfig" ]; then
+    for j in "$NH/fex/AppConfig"/*.json; do
+      [ -f "$j" ] || continue; t="$HOME/.fex-emu/AppConfig/${j##*/}"
+      cmp -s "$j" "$t" || { mkdir -p "$HOME/.fex-emu/AppConfig" && cp -f "$j" "$t"; }
+    done
+  fi
+  # Our DLLs for every game (appdefaults.reg: the prefix default), never for Steam's own processes.
+  stamp="$WINEPREFIX/.neovac-reg"
+  if [ -f "$reg" ] && ! cmp -s "$reg" "$stamp"; then
+    cp "$reg" "$WINEPREFIX/drive_c/neovac.reg" && "$WINELOADER" reg import 'C:\neovac.reg' >/dev/null 2>&1 && cp "$reg" "$stamp"
+    rm -f "$WINEPREFIX/drive_c/neovac.reg"; say "game DLL settings imported"
+  fi
+}
+
+start_steam() {   # [extra steam.exe args for the first start, e.g. -applaunch]
+  running && return 0
+  # Leftovers of an earlier Steam in this prefix (only ours: this wineserver, this prefix)
+  "$WINESERVER" -k 2>/dev/null
+  for lc in "$SD"/userdata/*/config/localconfig.vdf; do [ -f "$lc" ] && "$NH/bin/neoproton" steamprefs "$lc" 2>/dev/null; done
+  prepare
+  c="$SD/logs/connection_log.txt"
+  for try in 1 2; do
+    n=$(wc -l < "$c" 2>/dev/null || echo 0); t0=$(date +%s)
+    (cd "$WINEPREFIX/drive_c" && exec "$WINELOADER" "$S" $STEAM_OPTS "$@" >> "$log" 2>&1 &)
+    for i in $(seq 1 120); do
+      sleep 1
+      tail -n +$((n + 1)) "$c" 2>/dev/null | grep -qE "LogOnResponse\(\) : .*'OK'|\[Logged On," && { say "Steam signed in after $(( $(date +%s) - t0 )) s"; return 0; }
+    done
+    say "Steam did not sign in (try $try), restarting it"; "$WINESERVER" -k 2>/dev/null; sleep 3
+  done
+  return 1
+}
+
+stop_steam() {
+  running || return 0
+  say "stopping Steam"
+  (cd "$WINEPREFIX/drive_c" && "$WINELOADER" "$S" -shutdown >/dev/null 2>&1)
+  for i in $(seq 1 30); do running || break; sleep 1; done
+  for i in $(seq 1 8); do
+    ps -axo pid=,command= | grep -i 'steamwebhelper' | awk '{print $1}' | while read -r p; do in_prefix "$p" && echo "$p"; done | grep -q . || break
+    sleep 1
+  done
+  "$WINESERVER" -k 2>/dev/null   # helpers Steam leaves behind, this prefix only
+}
+
+# Any game set to NeoVAC in Mac Steam: Mac Steam installs it (its Windows build, as for every compatibility
+# tool), and Windows Steam in this prefix is given the same files through a link in its library plus a copy
+# of the app manifest. Nothing is copied, both clients see one set of files, and the manifest carries the same
+# build, so Windows Steam has nothing to download. Games that Windows Steam installed itself (real folders,
+# no mark) are never touched.
+MS="$HOME/Library/Application Support/Steam"
+acf_value() { sed -n "s/^[[:space:]]*\"$2\"[[:space:]]*\"\(.*\)\"[[:space:]]*\$/\1/p" "$1" 2>/dev/null | head -1; }
+mac_libraries() {   # Mac Steam's steamapps folders, the one the game came from first
+  case "${NEO_VAC_GAME_EXE:-}" in */steamapps/common/*) echo "${NEO_VAC_GAME_EXE%%/steamapps/common/*}/steamapps" ;; esac
+  [ -n "${STEAM_COMPAT_INSTALL_PATH:-}" ] && echo "$(dirname "$(dirname "$STEAM_COMPAT_INSTALL_PATH")")"
+  echo "$MS/steamapps"
+  sed -n 's/^[[:space:]]*"path"[[:space:]]*"\(.*\)"[[:space:]]*$/\1\/steamapps/p' "$MS/steamapps/libraryfolders.vdf" 2>/dev/null
+}
+mac_library_of() { mac_libraries | while IFS= read -r l; do [ -f "$l/appmanifest_$1.acf" ] && { echo "$l"; break; }; done; }
+num() { case "$1" in ''|*[!0-9]*) echo 0 ;; *) echo "$1" ;; esac; }
+known_game() {   # <appid>: Windows Steam has the game, and a linked one is not behind Mac Steam's build
+  own="$SD/steamapps/appmanifest_$1.acf"
+  [ -f "$own" ] || return 1
+  [ -f "$LINKED/$1" ] || return 0
+  lib=$(mac_library_of "$1"); [ -n "$lib" ] || return 0
+  [ "$(num "$(acf_value "$lib/appmanifest_$1.acf" buildid)")" -le "$(num "$(acf_value "$own" buildid)")" ]
+}
+link_game() {   # <appid>: give Windows Steam the game Mac Steam installed (only while Windows Steam is not running)
+  app=$1; W="$SD/steamapps"; own="$W/appmanifest_$app.acf"
+  case "$app" in ''|0|*[!0-9]*) return 0 ;; esac
+  [ -f "$own" ] && [ ! -f "$LINKED/$app" ] && return 0              # installed by Windows Steam itself
+  lib=$(mac_library_of "$app")
+  if [ -z "$lib" ]; then
+    [ -f "$own" ] && return 0
+    say "app $app: not installed in Mac Steam, so Windows Steam has nothing to start"; return 1
+  fi
+  src="$lib/appmanifest_$app.acf"; dir=$(acf_value "$src" installdir); G="$lib/common/$dir"
+  if [ -z "$dir" ] || [ ! -d "$G" ]; then say "app $app: Mac Steam lists it but its folder is missing ($G)"; return 1; fi
+  if [ ! -f "$LINKED/$app" ] && [ -z "$(find "$G" -maxdepth 3 -iname '*.exe' -print 2>/dev/null | head -1)" ]; then
+    say "app $app: Mac Steam installed the macOS build (no .exe in $G); set NeoProton 11 VAC as its compatibility tool and let Steam install it again"; return 1
+  fi
+  L="$W/common/$dir"
+  if [ -e "$L" ] && [ ! -L "$L" ]; then say "app $app: Windows Steam has its own folder \"$dir\" without a manifest; left as it is"; return 1; fi
+  mkdir -p "$W/common" "$LINKED" || return 1
+  if [ "$(readlink "$L" 2>/dev/null)" != "$G" ]; then
+    [ -L "$L" ] && rm -f "$L"
+    ln -s "$G" "$L" || { say "app $app: cannot link $G"; return 1; }
+  fi
+  if [ ! -f "$own" ] || [ "$(num "$(acf_value "$src" buildid)")" -gt "$(num "$(acf_value "$own" buildid)")" ]; then
+    cp "$src" "$own.neovac.tmp" && mv -f "$own.neovac.tmp" "$own" || { say "app $app: cannot write its manifest"; return 1; }
+    say "app $app ($(acf_value "$src" name)): given to Windows Steam from $lib, build $(acf_value "$src" buildid)"
+  fi
+  printf '%s\n' "$G" > "$LINKED/$app"
+}
+unlink_game() {   # <appid>: undo link_game (the game's files in Mac Steam stay)
+  [ -f "$LINKED/$1" ] || { echo "app $1 was not linked by neovac"; return 1; }
+  running && { echo "Windows Steam is running; stop it first (neovac stop)"; return 1; }
+  W="$SD/steamapps"; dir=$(acf_value "$W/appmanifest_$1.acf" installdir)
+  [ -n "$dir" ] && [ -L "$W/common/$dir" ] && rm -f "$W/common/$dir"
+  rm -f "$W/appmanifest_$1.acf" "$LINKED/$1"; say "app $1: link removed"
+}
+launch_failure() {   # <appid> <since "YYYY-MM-DD HH:MM:SS">: Windows Steam's reason, if it refused to start the game
+  awk -v a="[AppID $1," -v t="[$2]" 'index($0, a) && /LaunchApp failed/ && substr($0, 1, 21) >= t { r = $0 } END { if (r != "") print r }' \
+    "$SD/logs/console_log.txt" 2>/dev/null
+}
+notify() { osascript -e "display notification \"$1\" with title \"NeoProton 11 VAC\"" 2>/dev/null; }
+
+# ---- First start: Windows Steam comes from Valve's own servers and is checked against Valve's checksum. The player
+# signs in once in Steam's own window; NeoProton never sees the password.
+T_ASK='Games with VAC need the real Windows Steam. NeoProton will download it from Valve (about 400 MB) and open its sign-in window. Sign in once and your game starts by itself.'
+T_GO='Continue'; T_NO='Cancel'; T_SIGN='Sign in to Steam in the window that opened. After this, games start by themselves.'
+T_WAIT='Preparing Windows Steam. The sign-in window opens in a minute or two.'; T_FAIL='Windows Steam could not be set up. Check your internet connection and press Play again.'
+SHOW_OPTS="-cef-in-process-gpu -cef-disable-gpu -nofriendsui -nochatui -cef-disable-breakpad"
+installed() { [ -f "$SD/steam.exe" ] && [ -f "$WINEPREFIX/.neovac-signed-in" ]; }
+signed_in_since() { tail -n +$(($1 + 1)) "$SD/logs/connection_log.txt" 2>/dev/null | grep -qE "LogOnResponse\(\) : .*'OK'|\[Logged On,"; }
+get_steam() {   # Valve's current 64-bit starter; it downloads the rest itself
+  t=$(mktemp -d) || return 1
+  for h in https://client-update.steamstatic.com https://cdn.steamstatic.com/client; do
+    curl -fsSL --retry 3 --connect-timeout 15 -o "$t/m" "$h/steam_client_win64" || continue
+    set -- $(awk '$1=="\"steam_win64\""{i=1} i&&$1=="\"file\""{f=$2} i&&$1=="\"sha2\""{gsub(/"/,"",f);gsub(/"/,"",$2);print f,$2;exit}' "$t/m")
+    [ $# = 2 ] && curl -fsSL --retry 3 --connect-timeout 15 -o "$t/s.zip" "$h/$1" || continue
+    [ "$(shasum -a 256 "$t/s.zip" | cut -d' ' -f1)" = "$2" ] || { say "steam.exe: wrong checksum from $h"; continue; }
+    mkdir -p "$SD" && unzip -q -o "$t/s.zip" steam.exe -d "$SD" && { rm -rf "$t"; say "steam.exe from $h, checksum ok"; return 0; }
+  done
+  rm -rf "$t"; return 1
+}
+setup() {
+  installed && return 0
+  lock="$NW/.neovac-setup"; mkdir -p "$NW"
+  if [ -f "$lock" ] && kill -0 "$(cat "$lock")" 2>/dev/null; then say "setup is already running"; return 1; fi
+  echo $$ > "$lock"; setup_steps; rc=$?; rm -f "$lock"
+  [ $rc = 1 ] && "$NH/bin/neoproton" problem vac-setup "$(grep -a ' setup\| steam\.exe' "$log" | tail -n 20)" >/dev/null 2>&1
+  [ $rc = 1 ] && osascript -e "display alert \"NeoProton 11 VAC\" message \"$T_FAIL\"" >/dev/null 2>&1
+  return $rc
+}
+setup_steps() {   # 0 ready, 1 failed, 2 the player closed it
+  if [ ! -f "$SD/steam.exe" ]; then
+    [ "${NEO_VAC_YES:-}" = 1 ] || osascript -e "display dialog \"$T_ASK\" with title \"NeoProton 11 VAC\" buttons {\"$T_NO\", \"$T_GO\"} default button 2 cancel button 1" >/dev/null 2>&1 || return 2
+    notify "$T_WAIT"; say "setup: new prefix"
+    WINEDLLOVERRIDES="mscoree,mshtml=" "$WINELOADER" wineboot -i >/dev/null 2>&1 || return 1
+    for u in "$WINEPREFIX"/drive_c/users/*; do   # folders of its own instead of the Mac's Documents, Desktop...
+      for f in Desktop Documents Downloads Music Pictures Videos; do [ -L "$u/$f" ] && rm -f "$u/$f" && mkdir -p "$u/$f"; done
+    done
+    "$WINELOADER" reg add 'HKLM\Software\Wow6432Node\Valve\Steam' /v InstallPath /d 'C:\Program Files (x86)\Steam' /f >/dev/null 2>&1
+    get_steam || return 1
+  fi
+  "$WINESERVER" -k 2>/dev/null
+  n=$(wc -l < "$SD/logs/connection_log.txt" 2>/dev/null || echo 0); say "setup: opening the sign-in window"
+  (cd "$WINEPREFIX/drive_c" && unset NEO_HIDE_STEAM && exec "$WINELOADER" "$S" $SHOW_OPTS >> "$log" 2>&1 &)
+  gone=0; told=""
+  for i in $(seq 1 900); do   # up to 30 minutes for the download and the sign-in
+    sleep 2
+    signed_in_since "$n" && { : > "$WINEPREFIX/.neovac-signed-in"; say "setup: signed in"; sleep 8; stop_steam; return 0; }
+    if [ -z "$told" ] && grep -q 'login window painted' "$SD/logs/console_log.txt" 2>/dev/null; then told=1; notify "$T_SIGN"; fi
+    if running; then gone=0; else gone=$((gone + 1)); [ $gone -ge 30 ] && { say "setup: Steam was closed before signing in"; return 2; }; fi
+  done
+  return 1
+}
+
+# Semi-warm cycle: Steam lives while a VAC game does, and KEEP_MIN minutes after. Waits for the game to appear
+# (Steam may sync or update first), then shuts Steam down once no game has run for KEEP_MIN minutes. A game
+# started in that time goes to the running Steam (launch: -applaunch) and this loop keeps watching it.
+watch() {
+  lock="$WINEPREFIX/.neovac-watch"
+  if [ -f "$lock" ] && kill -0 "$(cat "$lock")" 2>/dev/null; then return 0; fi
+  echo $$ > "$lock"
+  seen=""; waited=0; idle=0
+  while running; do
+    sleep 3
+    if [ -n "$(game_pids)" ]; then
+      seen=1; idle=0; tick=$((${tick:-0} + 1))
+      if [ $((tick % 20)) = 1 ] && [ "${NEO_MEMLOG:-1}" != 0 ]; then   # every minute: who holds the memory
+        { date '+== %H:%M:%S'; sysctl -n vm.swapusage; top -l 1 -o mem -n 10 -stats pid,mem,command | sed -n '/^PID/,$p'; } >> "$HOME/Library/Logs/NeoVAC-mem.log" 2>&1
+      fi
+      continue
+    fi
+    if [ -z "$seen" ]; then
+      waited=$((waited + 3)); [ "$waited" -ge 300 ] && { say "no game after 5 min"; stop_steam; break; }
+      continue
+    fi
+    [ "$idle" = 0 ] && [ "$KEEP_MIN" -gt 0 ] && say "game closed, Steam stays $KEEP_MIN min for a quick start"
+    # Play comes only from Mac Steam: once it has quit, a waiting Steam has no use, and macOS lists it as Mac Steam's
+    # leftover background processes (Force Quit window), so it goes down cleanly now instead of being force-quit.
+    if ! pgrep -xq steam_osx; then say "Mac Steam closed, shutting Steam down"; stop_steam; break; fi
+    idle=$((idle + 3))
+    if [ "$idle" -ge $((KEEP_MIN * 60)) ]; then say "no game for $KEEP_MIN min, shutting Steam down"; stop_steam; break; fi
+  done
+  rm -f "$lock"
+  "$NH/bin/neoproton" detach "$NH/bin/neoproton" after-game </dev/null >/dev/null 2>&1 &
+}
+
+screen_args() {   # borderless window the size of the screen (exclusive fullscreen is black here)
+  wh=""
+  if [ "$1" = 730 ] && [ -x "$CXT/gamescreen" ]; then
+    t=$(mktemp); "$CXT/gamescreen" 1152 864 > "$t" 2>/dev/null & sleep 3
+    grep -q ^ok "$t" && wh="1152 864"; rm -f "$t"
+  fi
+  [ -n "$wh" ] || wh=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); var f=$.NSScreen.screens.objectAtIndex(0).frame.size; Math.round(f.width)+" "+Math.round(f.height)' 2>/dev/null)
+  wh=${wh:-1408 881}
+  if [ "$1" = 730 ] && [ -z "$(game_pids)" ]; then
+    for cv in "$SD"/userdata/*/730/local/cfg/cs2_video.txt; do [ -f "$cv" ] && "$NH/bin/neoproton" cs2video "$cv" $wh 2>/dev/null; done
+  fi
+  echo "-windowed -noborder -w ${wh% *} -h ${wh#* }"
+}
+
+case "$1" in
+  launch)
+    app=$2; shift 2
+    say "launch $app ($# options)"
+    # tells the updater that a game is starting (see neoproton/run); takes over from the Steam tool's own mark
+    ud="$HOME/Library/Application Support/NeoProton Updates"; mkdir -p "$ud/starting" 2>/dev/null; mk="$ud/starting/$$"
+    : > "$mk" 2>/dev/null; trap 'rm -f "$mk"' EXIT; [ -n "${NEO_START_MARK:-}" ] && rm -f "$NEO_START_MARK"
+    setup || exit 1
+    asked=$(date '+%F %T')   # (start_steam has its own t0)
+    if ! known_game "$app" && running; then
+      say "app $app is new to Windows Steam: restarting it so that it reads the game's manifest"; stop_steam
+    fi
+    if ! running && ! link_game "$app"; then
+      notify "This game is not ready for Windows Steam: see ~/Library/Logs/NeoVAC.log"; exit 1
+    fi
+    case "$app" in 730|440) set -- $(screen_args "$app") "$@" ;; esac
+    if running; then
+      (cd "$WINEPREFIX/drive_c" && "$WINELOADER" "$S" -applaunch "$app" "$@" >> "$log" 2>&1)
+    else   # cold: one steam.exe start that launches the game itself right after sign-in
+      start_steam -applaunch "$app" "$@" || {
+        say "no sign-in, showing Steam's window"; rm -f "$WINEPREFIX/.neovac-signed-in"
+        setup && start_steam -applaunch "$app" "$@" || { say "no Steam, giving up"; notify "Windows Steam did not start"; exit 1; }
+      }
+    fi
+    for i in $(seq 1 90); do
+      [ -n "$(game_pids)" ] && break
+      f=$(launch_failure "$app" "$asked")
+      if [ -n "$f" ]; then   # Steam said no: do not leave it running with a window nobody asked for
+        say "Windows Steam did not start app $app: ${f#*] }"; notify "Windows Steam could not start the game ($(echo "$f" | sed -n 's/.*LaunchApp failed with \([^ ]*\).*/\1/p')). Details: ~/Library/Logs/NeoVAC.log"
+        stop_steam; exit 1
+      fi
+      sleep 1
+    done
+    say "game ${i}s after hand-off, pids $(game_pids | tr '\n' ' ')"
+    watch ;;
+  setup) setup ;;
+  start) start_steam && watch ;;
+  prepare) prepare ;;
+  link) running && { echo "Windows Steam is running; stop it first (neovac stop)"; exit 1; }; link_game "$2" && echo "app $2 ready for Windows Steam" ;;
+  unlink) unlink_game "$2" ;;
+  stop) stop_steam ;;
+  status) running && echo "Steam running, games: $(game_pids | tr '\n' ' ')" || echo "Steam not running" ;;
+  watch) watch ;;
+  *) echo "usage: neovac launch <appid> [args] | start | stop | status | link <appid> | unlink <appid>"; exit 2 ;;
+esac

@@ -1,0 +1,88 @@
+#!/bin/sh
+# neodebug-report <folder>: one summary.txt for a NEO_DEBUG run (errors, hitches, memory, performance).
+dir=${1:?folder}
+out="$dir/summary.txt"
+{
+  echo "NeoDebug summary: $(cat "$dir/info.txt" 2>/dev/null | head -1)"
+  echo
+  if [ -d "$dir/game-logs" ] && grep -lsE "FATAL ERROR|Unhandled exception|Access violation|EXCEPTION_" "$dir/game-logs"/* >/dev/null 2>&1; then
+    echo "== CRASH (from the game's own logs) =="
+    for f in $(grep -lsE "FATAL ERROR|Unhandled exception|Access violation|EXCEPTION_" "$dir/game-logs"/*); do
+      echo "-- ${f##*/}"; grep -aE -A8 "FATAL ERROR|Unhandled exception|Access violation|EXCEPTION_" "$f" | head -14
+    done
+    echo
+  fi
+  for m in "$dir/game-logs"/*.mdmp "$dir/game-logs"/*.dmp; do
+    [ -f "$m" ] || continue
+    echo "== CRASH DUMP ${m##*/} =="
+    command -v python3 >/dev/null && python3 "$(dirname -- "$0")/neodebug-mdmp.py" "$m" 2>&1 | head -3
+    [ -f "$m.log" ] && { echo "last lines of the game's log:"; tail -6 "$m.log"; }
+    echo
+  done
+  if [ -s "$dir/frames.csv" ]; then
+    echo "== frame times (frames.csv, ms) =="
+    awk -F, 'NR>1 && $3>0 { print $3 }' "$dir/frames.csv" | sort -n | awk '{ v[NR]=$1; s+=$1 } END {
+      if (!NR) exit; printf "frames %d, avg %.1f (%.0f fps), median %.1f, 95%% %.1f, 99%% %.1f, worst %.0f\n", NR, s/NR, 1000*NR/s, v[int(NR*.5)+1], v[int(NR*.95)+1], v[int(NR*.99)+1], v[NR];
+      for (i=1;i<=NR;i++) { if (v[i]>33) a++; if (v[i]>100) b++; if (v[i]>500) c++ }
+      printf "frames over 33 ms: %d, over 100 ms: %d, over 500 ms: %d\n", a, b, c }'
+    awk -F, 'NR>1 { g+=$4; n++; if ($14>m) m=$14 } END { if (n) printf "GPU avg %.1f ms per frame; process memory peak %d MB (Metal footprint)\n", g/n, m }' "$dir/frames.csv"
+    echo
+  fi
+  if grep -q "where the game thread was" "$dir/NeoMetal.log" 2>/dev/null; then
+    echo "== where slow frames went (sampled stacks of the game thread, all hitches) =="
+    grep "where the game thread was" "$dir/NeoMetal.log" | sed -E 's/.*hitch ([0-9]+) ms, where.*samples\): /\1|/' |
+      awk -F'|' '{ ms=$1; k=split($2, a, ", "); for (i=1;i<=k;i++) { p=a[i]+0; w=a[i]; sub(/^[0-9]+% /,"",w); t[w]+=p*ms/100; n[w]++ } }
+        END { for (x in t) printf "%8.0f ms  %s (in %d slow frames)\n", t[x], x, n[x] }' | sort -rn | head -10
+    echo
+    if grep -q "  stack [0-9]*%:" "$dir/NeoMetal.log"; then
+      echo "== most common call paths in slow frames (innermost first) =="
+      runner=$(sed -n 's/.*runner \([^,]*\),.*/\1/p' "$dir/info.txt" | head -1)
+      libs="$HOME/Library/Application Support/NeoWine/runners/$runner/lib/wine/aarch64-unix"
+      # FEX: the prefix's own copy is the one Wine loads
+      pfx=$(sed -n 's/^prefix: //p' "$dir/info.txt" | head -1)
+      [ -n "$pfx" ] && libs="$pfx/drive_c/windows/system32:$libs"
+      libs="$libs:$HOME/Library/Application Support/NeoWine/runners/$runner/lib/wine/aarch64-windows"
+      awk '/where the game thread was/ { ms=$0; sub(/.*hitch /,"",ms); ms+=0 }
+           /  stack [0-9]+%:/ { p=$0; sub(/.*stack /,"",p); pc=p+0; sig=p; sub(/^[0-9]+%: /,"",sig); t[sig]+=pc*ms/100; n[sig]++ }
+           END { for (x in t) printf "%8.0f ms  (%d frames)  %s\n", t[x], n[x], x }' "$dir/NeoMetal.log" | sort -rn | head -8 |
+        python3 "$(dirname -- "$0")/neodebug-symbolize.py" "$libs" 2>/dev/null
+      echo
+    fi
+  fi
+  echo "== memory (MB, game process: footprint as in Activity Monitor; rss) =="
+  if [ -s "$dir/memory.csv" ]; then
+    awk -F, 'NR>1 && $5!="" { t=$1; m=$5+0; if (first=="") { first=m; t0=t } if (m>peak) { peak=m; tp=t } last=m; tl=t; s=int((t-t0)/60); v[s]=m }
+      END { if (first!="") { printf "footprint: start %d, peak %d at %ds, end %d after %ds\n", first, peak, tp-t0, last, tl-t0; printf "per minute:"; for (i=0;i in v;i++) printf " %d", v[i]; print "" } }' "$dir/memory.csv"
+    awk -F, 'NR>1 { m=$3+0; if (m>peak) peak=m; c+=$4; n++ } END { if (n) printf "rss peak %d; game CPU average %.0f%% (100%% = one core)\n", peak, c/n }' "$dir/memory.csv"
+  else echo "no samples"; fi
+  awk -F, 'NR>1 && $6!="" { c+=$6; n++; if ($6+0>m) m=$6+0 } END { if (n) printf "wineserver CPU average %.0f%%, peak %.0f%%\n", c/n, m }' "$dir/memory.csv" 2>/dev/null
+  if ls "$dir"/wineserver-*.txt >/dev/null 2>&1; then
+    echo "wineserver: where it spent its time (1 s samples taken during the run, inclusive):"
+    cat "$dir"/wineserver-*.txt | sed -n '/^Call graph:/,/^Total number in stack/p' |
+      sed -n 's/^[ +!:|]*\([0-9][0-9]*\) \([A-Za-z_][A-Za-z0-9_]*\)  (in wineserver).*/\1 \2/p' |
+      awk '{ t[$2]+=$1 } END { for (f in t) printf "%8d  %s\n", t[f], f }' | sort -rn | grep -vE " (main|main_loop)$" | head -12
+  fi
+  if ls "$dir"/game-*.txt >/dev/null 2>&1; then
+    echo "game threads: where they were (1 s samples every 20 s, innermost functions, all threads):"
+    cat "$dir"/game-*.txt | sed -n '/^Sort by top of stack/,/^Binary Images/p' | grep -v "^Sort by\|^Binary Images\|^$" |
+      awk '{ n=$NF; $NF=""; sub(/ +$/, ""); sub(/^ +/, ""); t[$0]+=n } END { for (f in t) printf "%8d  %s\n", t[f], f }' | sort -rn | head -15
+  fi
+  [ -s "$dir/footprint.txt" ] && { echo "largest kinds of memory at the last sample:"; awk '/^== /{b=""} {b=b $0 "\n"} END{printf "%s", b}' "$dir/footprint.txt" | sed -n '5,14p'; }
+  echo
+  for f in NeoMetal.log NeoD3D9.log NeoMetalD3D11.log; do
+    [ -f "$dir/$f" ] || continue
+    echo "== $f ($(wc -l < "$dir/$f" | tr -d ' ') lines) =="
+    grep -E "^.{0,40}stats:" "$dir/$f" | sed -n '1p;$p' | sed 's/^/first\/last stats: /'
+    n=$(grep -c "hitch" "$dir/$f"); echo "hitches: $n"
+    grep -E "hitch [0-9.]+ ms[:(]" "$dir/$f" | sed -E 's/.*hitch ([0-9.]+) ms/\1 &/' | sort -rn | cut -d' ' -f2- | head -5
+    echo "most frequent messages:"
+    grep -v "stats:\|hitch\|innermost" "$dir/$f" | sed -E 's/^[0-9:. -]+//; s/0x[0-9a-f]+/0x?/g; s/[0-9]+/N/g' | sort | uniq -c | sort -rn | head -15
+    echo
+  done
+  if [ -f "$dir/wine.log" ]; then
+    echo "== wine errors =="
+    grep -E "^[0-9a-f]+:err:|err:" "$dir/wine.log" | sed -E 's/^[0-9a-f]+:[0-9a-f]+://; s/0x[0-9a-f]+/0x?/g' | sort | uniq -c | sort -rn | head -15
+    grep -iE "unhandled exception|page fault|crash" "$dir/wine.log" | head -5
+  fi
+  ls "$dir/capture" 2>/dev/null | grep -q nmcap && { echo; echo "== frame captures =="; ls -l "$dir/capture" | grep nmcap; }
+} > "$out" 2>/dev/null

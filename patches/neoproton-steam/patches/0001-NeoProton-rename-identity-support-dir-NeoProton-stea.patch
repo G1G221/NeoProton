@@ -1,0 +1,165 @@
+From c06db9be34c3fa6eb01a52563c2bb8b47a9a0b3f Mon Sep 17 00:00:00 2001
+From: G1G221 <G1G221@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 22:26:14 +0200
+Subject: [PATCH 1/4] NeoProton: rename identity, support dir NeoProton/steam,
+ keep app-installed tools
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Makefile                           | 10 +++++-----
+ dylib/feats/compat.c               | 13 +++++++++----
+ dylib/feats/compatsvc.c            |  2 +-
+ dylib/feats/webpatch.c             |  2 +-
+ dylib/hooks/hook_shortcut_bundle.c |  2 +-
+ dylib/util/file.c                  |  2 +-
+ dylib/util/log.h                   |  2 +-
+ 7 files changed, 19 insertions(+), 14 deletions(-)
+
+diff --git a/Makefile b/Makefile
+index abab1d0..c6ba675 100644
+--- a/Makefile
++++ b/Makefile
+@@ -9,7 +9,7 @@ CFLAGS   := -arch $(ARCH) -mmacosx-version-min=$(MIN_VER) $(AVAIL) \
+             -fPIC -MMD -MP \
+             -Idylib -Ivendor -Ivendor/dobby/include
+ LDFLAGS  := -arch $(ARCH) -mmacosx-version-min=$(MIN_VER) \
+-            -dynamiclib -install_name @rpath/notproton.dylib
++            -dynamiclib -install_name @rpath/neoproton.dylib
+ 
+ FRAMEWORKS := -framework CoreFoundation -framework CoreGraphics -framework ApplicationServices
+ 
+@@ -70,9 +70,9 @@ NATIVE_RUN_H  := $(GENERATED_DIR)/native_run.h
+ NATIVE_RUN_SH := $(GENERATED_DIR)/native_run.sh
+ CFLAGS += -I$(GENERATED_DIR)
+ 
+-ARM64_DYLIB := $(OUT_DIR)/notproton.arm64.dylib
+-X86_STUB    := $(OUT_DIR)/notproton.x86_64.dylib
+-TARGET      := $(OUT_DIR)/notproton.dylib
++ARM64_DYLIB := $(OUT_DIR)/neoproton.arm64.dylib
++X86_STUB    := $(OUT_DIR)/neoproton.x86_64.dylib
++TARGET      := $(OUT_DIR)/neoproton.dylib
+ 
+ OBJS := $(patsubst %.c,$(OUT_DIR)/%.o,$(SRCS))
+ DEPS := $(OBJS:.o=.d)
+@@ -609,7 +609,7 @@ $(ARM64_DYLIB): $(OBJS)
+ $(X86_STUB): dylib/stub_x86_64.c
+ 	@mkdir -p $(dir $@)
+ 	$(CC) -arch x86_64 -mmacosx-version-min=$(MIN_VER) $(AVAIL) \
+-		-dynamiclib -install_name @rpath/notproton.dylib \
++		-dynamiclib -install_name @rpath/neoproton.dylib \
+ 		-o $@ $<
+ 
+ $(TARGET): $(ARM64_DYLIB) $(X86_STUB)
+diff --git a/dylib/feats/compat.c b/dylib/feats/compat.c
+index 9fd709b..259a09f 100644
+--- a/dylib/feats/compat.c
++++ b/dylib/feats/compat.c
+@@ -23,7 +23,7 @@
+ // The client maps Cloud's Windows path roots into the compat prefix only when
+ // the tool's name contains "proton" so without a match every AutoCloud rule silently
+ // skips the app.
+-#define TOOL_DIR_NAME "notproton"
++#define TOOL_DIR_NAME "neoproton"
+ #define TOOL_RUN      "/run"
+ 
+ #define COMPAT_MANAGER_ENABLED_OFF  0x7B0
+@@ -630,7 +630,7 @@ static void load_tool_list(void) {
+     if (!home || tools_dir_path(tools_dir, sizeof(tools_dir)) != 0) return;
+ 
+     char path[512];
+-    snprintf(path, sizeof(path), "%s/Library/Application Support/notproton/tools", home);
++    snprintf(path, sizeof(path), "%s/Library/Application Support/NeoProton/steam/tools", home);
+     np_compat_load_tool_list(path, tools_dir);
+     np_compat_adopt_tools(tools_dir);
+ }
+@@ -646,6 +646,10 @@ uint32_t np_compat_manager_tools_max(void) {
+ }
+ 
+ static int write_tool(const tool_entry_t *tool) {
++    // NeoProton: the app installs each tool (its own run script included); never overwrite one.
++    char own[704];
++    snprintf(own, sizeof(own), "%s/run", tool->dir);
++    if (access(own, X_OK) == 0) return 0;
+     if (ensure_dir(tool->dir) != 0) {
+         NP_WARN("np_compat_ensure_tool_manifest: cannot create %s", tool->dir);
+         return -1;
+@@ -798,8 +802,9 @@ int np_compat_ensure_tool_manifest(void) {
+ 
+     load_tool_list_once();
+ 
+-    // Needs no runner, so it's written even without a tool list.
+-    int failed = write_native_tool(tools_dir) != 0;
++    // NeoProton: no separate native-macOS tool; only our tools are listed.
++    int failed = 0;
++    (void)write_native_tool;
+ 
+     if (!g_tool_list_present) return failed ? -1 : 0;
+ 
+diff --git a/dylib/feats/compatsvc.c b/dylib/feats/compatsvc.c
+index bb56232..2598f95 100644
+--- a/dylib/feats/compatsvc.c
++++ b/dylib/feats/compatsvc.c
+@@ -336,7 +336,7 @@ static int read_state(uint32_t appid, np_prefix_state_t *st) {
+     }
+     char steam[PATH_MAX], support[PATH_MAX], server[PATH_MAX];
+     snprintf(steam, sizeof steam, "%s/Library/Application Support/Steam", home);
+-    snprintf(support, sizeof support, "%s/Library/Application Support/notproton", home);
++    snprintf(support, sizeof support, "%s/Library/Application Support/NeoProton/steam", home);
+     snprintf(server, sizeof server, "/tmp/.wine-%u", (unsigned)getuid());
+     np_prefix_roots_t roots = { steam, support, server };
+     np_prefix_state(appid, tool_name(np_compat_tool_for_app(mgr, appid)), &roots, st);
+diff --git a/dylib/feats/webpatch.c b/dylib/feats/webpatch.c
+index 7edd722..f9017fb 100644
+--- a/dylib/feats/webpatch.c
++++ b/dylib/feats/webpatch.c
+@@ -300,7 +300,7 @@ static int has_suffix(const char *s, const char *suf);
+ 
+ // "Developer" section rows are declared in ~/Library/Application Support/notproton/plugins/*.conf,
+ // read by conf.c and applied at launch by compat_run.sh.
+-#define NP_FEAT_DIR  "Library/Application Support/notproton/plugins"
++#define NP_FEAT_DIR  "Library/Application Support/NeoProton/steam/plugins"
+ 
+ static int feat_pe(const char *path) {
+     unsigned char h[4096 + 26];
+diff --git a/dylib/hooks/hook_shortcut_bundle.c b/dylib/hooks/hook_shortcut_bundle.c
+index 05db2d2..78a2a7d 100644
+--- a/dylib/hooks/hook_shortcut_bundle.c
++++ b/dylib/hooks/hook_shortcut_bundle.c
+@@ -80,7 +80,7 @@ void np_hooks_shortcut_bundle_bind(const struct mach_header_64 *steamui) {
+         return;
+     }
+     snprintf(g_client, sizeof(g_client), "%.*s", (int)(slash - info.dli_fname), info.dli_fname);
+-    g_queue = dispatch_queue_create("com.notproton.shortcut-bundle", DISPATCH_QUEUE_SERIAL);
++    g_queue = dispatch_queue_create("com.neoproton.shortcut-bundle", DISPATCH_QUEUE_SERIAL);
+ }
+ 
+ static uint64_t np_shortcut_create(void *app, uint64_t desktop, uint64_t unused) {
+diff --git a/dylib/util/file.c b/dylib/util/file.c
+index 7365d52..52975a1 100644
+--- a/dylib/util/file.c
++++ b/dylib/util/file.c
+@@ -98,7 +98,7 @@ const char *np_home_dir(void) {
+ }
+ 
+ void np_support_path(char *buf, size_t bufsz, const char *home, const char *rel) {
+-    static const char base[] = "/Library/Application Support/notproton";
++    static const char base[] = "/Library/Application Support/NeoProton/steam";
+     if (rel && rel[0])
+         snprintf(buf, bufsz, "%s%s/%s", home, base, rel);
+     else
+diff --git a/dylib/util/log.h b/dylib/util/log.h
+index 9c45585..234e64d 100644
+--- a/dylib/util/log.h
++++ b/dylib/util/log.h
+@@ -17,7 +17,7 @@ enum {
+     NP_LVL_DBG,
+ };
+ 
+-#define NP_LOG_PREFIX "[notproton]"
++#define NP_LOG_PREFIX "[neoproton]"
+ 
+ #define NP_EMIT(level, tag, fmt, ...) do { \
+     if (np_log_level >= (level)) { \
+-- 
+2.54.0 (Apple Git-157)
+

@@ -1,0 +1,7 @@
+LIBRARY dxgi.dll
+EXPORTS
+CreateDXGIFactory=neo_CreateDXGIFactory @10
+CreateDXGIFactory1=neo_CreateDXGIFactory1 @11
+CreateDXGIFactory2=neo_CreateDXGIFactory2 @12
+DXGIDeclareAdapterRemovalSupport=neo_DXGIDeclareAdapterRemovalSupport @16
+DXGIGetDebugInterface1=neo_DXGIGetDebugInterface1 @17

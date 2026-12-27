@@ -1,0 +1,41 @@
+From c1d4e11d1ae68ebad3b20039545bcae85a7c0151 Mon Sep 17 00:00:00 2001
+From: G1G221 <G1G221@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 22:27:26 +0200
+Subject: [PATCH 2/4] NeoProton: runner lookups use NeoWine runner layout
+ (runners/<build>/lib)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ dylib/feats/compatpage.c | 2 +-
+ dylib/feats/webpatch.c   | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/dylib/feats/compatpage.c b/dylib/feats/compatpage.c
+index 85020f3..808248f 100644
+--- a/dylib/feats/compatpage.c
++++ b/dylib/feats/compatpage.c
+@@ -12,7 +12,7 @@
+ static int runner_has(const np_compat_tool_info_t *tool, const char *file) {
+     const char *home = getenv("HOME");
+     char rel[256], path[1024];
+-    if (!home || snprintf(rel, sizeof rel, "runners/crossover-%s/CrossOver/lib/%s", tool->build, file)
++    if (!home || snprintf(rel, sizeof rel, "runners/%s/lib/%s", tool->build, file)
+                      >= (int)sizeof rel)
+         return 0;
+     np_support_path(path, sizeof path, home, rel);
+diff --git a/dylib/feats/webpatch.c b/dylib/feats/webpatch.c
+index f9017fb..167bc1b 100644
+--- a/dylib/feats/webpatch.c
++++ b/dylib/feats/webpatch.c
+@@ -1345,7 +1345,7 @@ static char *var_rows(const char *home, const var_tools_t *vt, int quiet, np_ref
+         for (size_t t = 0; t < vt->count; t++) {
+             char runner[2048];
+             if (*list[i].builds && !var_has(list[i].builds, vt->build[t])) continue;
+-            if (snprintf(runner, sizeof(runner), "%s/crossover-%s", runners, vt->build[t])
++            if (snprintf(runner, sizeof(runner), "%s/%s", runners, vt->build[t])
+                 >= (int)sizeof(runner)) continue;
+             if (!var_fits(&list[i], runner, vt->arch[t])) continue;
+             if (!*list[i].builds && var_wine_hit(&list[i], runner, "", 0, hit, sizeof(hit))) {
+-- 
+2.54.0 (Apple Git-157)
+

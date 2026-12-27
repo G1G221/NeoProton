@@ -1,0 +1,46 @@
+#!/bin/sh
+# NeoProton VAC: Mac Steam hands the game to the real Windows Steam (hidden, in our own Wine + FEX),
+# because VAC only trusts a real Windows Steam. This script returns at once, so Mac Steam never shows the
+# game as running and the two clients never fight over one play session.
+verb=$1; shift
+case "$verb" in getcompatpath|getnativepath) echo "${1:-}"; exit 0 ;; esac
+case "$1" in *iscriptevaluator.exe) exit 0 ;; esac   # Windows Steam runs its own install scripts
+app=${SteamAppId:-${SteamGameId:-0}}
+# the game's exe: Windows Steam starts its own copy; its path tells neovac which Mac Steam library has the game
+[ $# -gt 0 ] && { export NEO_VAC_GAME_EXE="$1"; shift; }
+# NotProton's options (Compatibility panel and launch options). Windows Steam starts fresh for each game and
+# passes its environment on to the game, so these reach the game (Metal HUD, NEO_* settings, FEX_*).
+NH="${NEOPROTON_HOME:-$HOME/Library/Application Support/NeoProton}"
+for f in "$NH/conf/defaults"; do
+  [ -f "$f" ] || continue
+  while IFS= read -r line || [ -n "$line" ]; do
+    k=${line%%=*}; v=${line#*=}
+    case "$k" in MTL_HUD_ENABLED|NEO_*|FEX_*) ;; *) continue ;; esac
+    eval "cur=\${$k+set}"; [ -n "$cur" ] || export "$k=$v"
+  done < "$f"; break
+done
+for k in $(env | LC_ALL=C sed -nE 's/^NOTPROTON_ENV_([A-Za-z_][A-Za-z0-9_]*)=.*/\1/p'); do
+  case "$k" in WINEPREFIX|WINELOADER|WINESERVER|WINEDLLPATH|PATH|HOME|NEO_GRAPHICS) continue ;; esac
+  eval "export $k=\"\$NOTPROTON_ENV_$k\""
+done
+if [ "${MTL_HUD_ENABLED:-0}" = 1 ] && [ "${NEO_APPLE_METAL_HUD:-0}" != 1 ]; then
+  export MTL_HUD_ENABLED=0
+  export NEO_HUD="${NEO_HUD:-1}"
+  if [ "$NEO_HUD" != 0 ] && ! pgrep -x NeoHUD >/dev/null 2>&1; then
+    for nhapp in "$NH/NeoHUD.app" "/Applications/NeoHUD.app" "$HOME/Applications/NeoHUD.app"; do
+      if [ -d "$nhapp" ]; then /usr/bin/open -g -a "$nhapp" >/dev/null 2>&1; break; fi
+    done
+  fi
+elif [ "${NEO_HUD:-}" = "" ]; then
+  export NEO_HUD=0
+fi
+# A file named by this script's process id tells the updater that a game is starting or running (removed at exit).
+ud="$HOME/Library/Application Support/NeoProton Updates"; mkdir -p "$ud/starting" 2>/dev/null; mk="$ud/starting/$$"
+: > "$mk" 2>/dev/null; export NEO_START_MARK="$mk"   # neovac takes it over
+# An update is being installed right now: wait for it (at most 2 minutes), so a game never starts on half of it.
+ua="$ud/applying"; uw=0
+while [ -f "$ua" ] && ps -p "$(cat "$ua" 2>/dev/null)" -o command= 2>/dev/null | grep -qi neoproton && [ $uw -lt 120 ]; do sleep 1; uw=$((uw + 1)); done
+nv="$NH/neovac/neovac"
+echo "$(date '+%F %T') [mac steam] $verb $app ($# options)" >> "$HOME/Library/Logs/NeoVAC.log"
+"$NH/bin/neoproton" detach /bin/sh "$nv" launch "$app" "$@" </dev/null >/dev/null 2>&1 &
+exit 0

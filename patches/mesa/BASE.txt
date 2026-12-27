@@ -1,0 +1,1 @@
+Base: https://gitlab.freedesktop.org/mesa/mesa (e9509d32). Licence: MIT. changes.diff = our changes against the base.

@@ -1,0 +1,17 @@
+name = "neoproton-reports"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[triggers]
+crons = ["17 3 * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "neoproton-reports"
+database_id = "00000000-0000-0000-0000-000000000000"  # printed by: wrangler d1 create neoproton-reports
+
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "1001"
+simple = { limit = 10, period = 60 }

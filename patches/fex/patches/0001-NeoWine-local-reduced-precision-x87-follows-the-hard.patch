@@ -1,0 +1,128 @@
+From 67927338fe677abf6d698e53211962ae36faac93 Mon Sep 17 00:00:00 2001
+From: G1G221 <G1G221@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 06:27:55 +0200
+Subject: [PATCH 1/2] NeoWine local: reduced precision x87 follows the
+ hardware: round to 24 bit under PC=24, integer indefinite on fist overflow
+ and NaN
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../Core/OpcodeDispatcher/X87F64.cpp          | 26 +++++++++++++++
+ .../IR/Passes/x87StackOptimizationPass.cpp    | 32 +++++++++++++++++++
+ 2 files changed, 58 insertions(+)
+
+diff --git a/FEXCore/Source/Interface/Core/OpcodeDispatcher/X87F64.cpp b/FEXCore/Source/Interface/Core/OpcodeDispatcher/X87F64.cpp
+index 28c0614..3521302 100644
+--- a/FEXCore/Source/Interface/Core/OpcodeDispatcher/X87F64.cpp
++++ b/FEXCore/Source/Interface/Core/OpcodeDispatcher/X87F64.cpp
+@@ -111,6 +111,32 @@ void OpDispatchBuilder::FISTF64(OpcodeArgs, bool Truncate) {
+   const auto Size = OpSizeFromSrc(Op);
+ 
+   Ref data = _ReadStackValue(0);
++  // NeoWine: x86 stores the "integer indefinite" (only the sign bit set) for NaN and for values out
++  // of range, where Arm saturates (and gives 0 for NaN). Code relies on it (Lua's fistp number to int).
++  {
++    Ref v = Truncate ? _Float_ToGPR_ZS(OpSize::i64Bit, OpSize::i64Bit, data) : _Float_ToGPR_S(OpSize::i64Bit, OpSize::i64Bit, data);
++    const uint64_t Indef = Size == OpSize::i64Bit ? 0x8000000000000000ULL : Size == OpSize::i32Bit ? 0x80000000ULL : 0x8000ULL;
++    // Branch and flag free (a Select clobbers NZCV, which holds the guest flags): Mask is all ones when the
++    // value is out of range or NaN.
++    Ref Mask {};
++    if (Size == OpSize::i64Bit) {
++      Ref X = _Xor(OpSize::i64Bit, v, Constant(0x7fffffffffffffffULL));  // 0 only when saturated high
++      Mask = _Ashr(OpSize::i64Bit, _Not(OpSize::i64Bit, _Or(OpSize::i64Bit, X, _Neg(OpSize::i64Bit, X))), Constant(63));
++    } else {
++      Ref X = _Xor(OpSize::i64Bit, _Sbfe(OpSize::i64Bit, Size == OpSize::i32Bit ? 32 : 16, 0, v), v);  // 0 when in range
++      Mask = _Ashr(OpSize::i64Bit, _Or(OpSize::i64Bit, X, _Neg(OpSize::i64Bit, X)), Constant(63));
++    }
++    Ref Ordered = _VExtractToGPR(OpSize::i64Bit, OpSize::i64Bit, _VFCMPEQ(OpSize::i64Bit, OpSize::i64Bit, data, data), 0);
++    Mask = _Or(OpSize::i64Bit, Mask, _Not(OpSize::i64Bit, Ordered));
++    v = _Or(OpSize::i64Bit, _Andn(OpSize::i64Bit, v, Mask), _And(OpSize::i64Bit, Constant(Indef), Mask));
++    StoreResultGPR_WithOpSize(Op, Op->Dest, v, Size, OpSize::i8Bit,
++                              CTX->IsVectorAtomicTSOEnabled() ? MemoryAccessType::DEFAULT : MemoryAccessType::NONTSO);
++    if ((Op->TableInfo->Flags & X86Tables::InstFlags::FLAGS_POP) != 0) {
++      _PopStackDestroy();
++    }
++    StoreX87FIP(Op);
++    return;
++  }
+   bool CanUseFloatReg = Size == OpSize::i64Bit;
+   if (CanUseFloatReg) {
+     // If possible, it's faster to keep the data in an FPR than doing a GPR transfer.
+diff --git a/FEXCore/Source/Interface/IR/Passes/x87StackOptimizationPass.cpp b/FEXCore/Source/Interface/IR/Passes/x87StackOptimizationPass.cpp
+index f205097..c86d11a 100644
+--- a/FEXCore/Source/Interface/IR/Passes/x87StackOptimizationPass.cpp
++++ b/FEXCore/Source/Interface/IR/Passes/x87StackOptimizationPass.cpp
+@@ -332,6 +332,10 @@ private:
+   // ConstantPoll[i] has IREmit->_Constant(i);
+   std::array<Ref, 8> ConstantPool {};
+   Ref GetConstant(ssize_t Offset);
++  // NeoWine: round a reduced precision (double) result to single when FCW precision control says 24 bit
++  Ref RoundToPrecisionControl(Ref Value);
++  Ref PCMaskCache {};  // per block; dropped when the block writes FCW
++  Ref FCWKnown {};     // the value the block last stored to FCW
+ 
+   // Cached value for Top
+   // If slowpath is false, then TopCache is nullptr.
+@@ -382,6 +386,21 @@ inline void X87StackOptimization::Reset() {
+   InvalidateCaches();
+ }
+ 
++Ref X87StackOptimization::RoundToPrecisionControl(Ref Value) {
++  // Windows runs with 53 bit precision (exact in doubles); D3D9 without FPU_PRESERVE and engines such as
++  // X-Ray switch to 24 bit, where x87 rounds every result to a float mantissa. Lua number to int tricks
++  // and game logic depend on that rounding.
++  if (!PCMaskCache) {
++    Ref FCW = FCWKnown ? FCWKnown : IREmit->_LoadContextGPR(OpSize::i16Bit, offsetof(FEXCore::Core::CPUState, FCW));
++    Ref PC = IREmit->_Bfe(OpSize::i32Bit, 2, 8, FCW);
++    // all ones when PC == 0; no Select, which would clobber the guest flags held in NZCV
++    Ref Mask = IREmit->_Ashr(OpSize::i64Bit, IREmit->_Sub(OpSize::i64Bit, PC, GetConstant(1)), IREmit->_Constant(63));
++    PCMaskCache = IREmit->_VCastFromGPR(OpSize::i64Bit, OpSize::i64Bit, Mask);
++  }
++  Ref Single = IREmit->_Float_FToF(OpSize::i64Bit, OpSize::i32Bit, IREmit->_Float_FToF(OpSize::i32Bit, OpSize::i64Bit, Value));
++  return IREmit->_VBSL(OpSize::i64Bit, PCMaskCache, Single, Value);
++}
++
+ inline Ref X87StackOptimization::GetConstant(ssize_t Offset) {
+   if (Offset < 0 || Offset >= X87StackOptimization::ConstantPool.size()) {
+     // not dealt by pool
+@@ -529,6 +548,7 @@ void X87StackOptimization::HandleUnop(IROps Op64, bool VFOp64, IROps Op80) {
+   if (ReducedPrecisionMode) {
+     if (VFOp64) {
+       DeriveOp(Value, Op64, IREmit->_VFSqrt(OpSize::i64Bit, OpSize::i64Bit, St0));
++      Value = RoundToPrecisionControl(Value);
+     } else {
+       DeriveOp(Value, Op64, IREmit->_F64SIN(St0));
+     }
+@@ -556,6 +576,9 @@ void X87StackOptimization::HandleBinopValue(IROps Op64, bool VFOp64, IROps Op80,
+         DeriveOp(Node, Op64, IREmit->_F64FPREM(StackNode, ValueNode));
+       }
+     }
++    if (VFOp64) {
++      Node = RoundToPrecisionControl(Node);
++    }
+   } else {
+     if (Reverse) {
+       DeriveOp(Node, Op80, IREmit->_F80Add(ValueNode, StackNode));
+@@ -743,10 +766,19 @@ void X87StackOptimization::Run(IREmitter* Emit) {
+     // Each time we deal with a new block we need to start over.
+     // The optimization should run per-block
+     Reset();
++    PCMaskCache = {};
++    FCWKnown = {};
+ 
+     IREmit->SetCurrentCodeBlock(BlockNode);
+     for (auto [CodeNode, IROp] : CurrentIR.GetCode(BlockNode)) {
+       if (!LoweredX87(IROp->Op)) {
++        if (IROp->Op == OP_STORECONTEXT && IROp->C<IROp_StoreContext>()->Offset == offsetof(FEXCore::Core::CPUState, FCW)) {
++          PCMaskCache = {};
++          FCWKnown = CurrentIR.GetNode(IROp->Args[0]);
++        } else if (IROp->Op == OP_STORECONTEXTPAIR || IROp->Op == OP_STORECONTEXTINDEXED) {
++          PCMaskCache = {};
++          FCWKnown = {};
++        }
+         continue;
+       }
+       IREmit->SetWriteCursor(CodeNode);
+-- 
+2.54.0 (Apple Git-157)
+

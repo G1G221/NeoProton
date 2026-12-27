@@ -1,0 +1,3 @@
+Base: https://github.com/ValveSoftware/wine (Proton Experimental, ARM64) with Proton-GE and our changes.
+Licence: LGPL-2.1-or-later. The complete source is attached to each release as wine-source.tar.zst.
+NeoProton 11 VAC runs on Wine 11.23 with our changes: wine-vac-source.tar.zst.

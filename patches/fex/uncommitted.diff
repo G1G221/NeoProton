@@ -1,0 +1,54 @@
+diff --git a/Source/Windows/ARM64EC/Module.cpp b/Source/Windows/ARM64EC/Module.cpp
+index 476f972..4dbd8f4 100644
+--- a/Source/Windows/ARM64EC/Module.cpp
++++ b/Source/Windows/ARM64EC/Module.cpp
+@@ -1235,6 +1235,7 @@ void BTCpu64NotifyReadFile(HANDLE Handle, void* Address, SIZE_T Size, BOOL After
+ NTSTATUS ThreadInit() {
+   std::scoped_lock Lock(ThreadCreationMutex);
+   FEX::Windows::InitCRTThread();
++  FEX::Windows::TSOHandlerConfig::ThreadInit();
+   const auto CPUArea = GetCPUArea();
+ 
+   static constexpr size_t EmulatorStackSize = 0x40000;
+diff --git a/Source/Windows/Common/TSOHandlerConfig.h b/Source/Windows/Common/TSOHandlerConfig.h
+index f63478d..b306215 100644
+--- a/Source/Windows/Common/TSOHandlerConfig.h
++++ b/Source/Windows/Common/TSOHandlerConfig.h
+@@ -19,6 +19,7 @@ public:
+ 
+     if (TSOEnabled() && FEX::Windows::UnixLib::TryEnableHardwareTSO()) {
+       CTX.SetHardwareTSOSupport(true);
++      HardwareTSOActive = true;
+     }
+ 
+     uint64_t Flags = (StrictInProcessSplitLocks() ? FEX_UNALIGN_ATOMIC_STRICT_SPLIT_LOCKS : 0) |
+@@ -29,6 +30,17 @@ public:
+     }
+   }
+ 
++  // NeoWine (macOS): hardware TSO (thread_set_x86_64_compat) is per thread and is not
++  // inherited by new threads. Once the JIT relies on hardware TSO it emits plain
++  // loads/stores, so every thread that runs x86 code must switch TSO on for itself,
++  // or lock-free x86 code races (CS2 crashed in its renderer queues).
++  static inline bool HardwareTSOActive = false;
++  static void ThreadInit() {
++    if (HardwareTSOActive) {
++      FEX::Windows::UnixLib::TryEnableHardwareTSO();
++    }
++  }
++
+   FEXCore::ArchHelpers::Arm64::UnalignedHandlerType GetUnalignedHandlerType() const {
+     return UnalignedHandlerType;
+   }
+diff --git a/Source/Windows/WOW64/Module.cpp b/Source/Windows/WOW64/Module.cpp
+index c0a35ae..df5c5a5 100644
+--- a/Source/Windows/WOW64/Module.cpp
++++ b/Source/Windows/WOW64/Module.cpp
+@@ -753,6 +753,7 @@ void BTCpuThreadInit() {
+   static constexpr size_t DefaultWow64CS {4};
+   std::scoped_lock Lock(ThreadCreationMutex);
+   FEX::Windows::InitCRTThread();
++  FEX::Windows::TSOHandlerConfig::ThreadInit();
+   auto* Thread = CTX->CreateThread();
+ 
+   // Default segment setup.

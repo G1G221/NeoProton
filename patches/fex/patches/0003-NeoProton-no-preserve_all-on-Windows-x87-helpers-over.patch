@@ -1,0 +1,17 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 138d7ffa6..6f48fa0b4 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -268,6 +268,12 @@ if (HAS_CLANG_PRESERVE_ALL)
+   endif()
+ endif()
+ 
++# NeoProton: for Windows targets clang (seen with 23.1.8) can give a local variable the same stack slot as a saved
++# register in preserve_all functions. The x87 helpers then returned with rbx or r12 overwritten and 64-bit programs
++# crashed (Godot's sin()). Without preserve_all FEX saves every register itself.
++if (MINGW_BUILD OR WIN32)
++  set(HAS_CLANG_PRESERVE_ALL FALSE)
++endif()
+ if (ARCHITECTURE_arm64 AND HAS_CLANG_PRESERVE_ALL)
+   add_compile_definitions("FEX_PRESERVE_ALL_ATTR=__attribute__((preserve_all))" "FEX_HAS_PRESERVE_ALL_ATTR=1")
+ else()

@@ -1,0 +1,393 @@
+#!/bin/sh
+# NeoProton: our own Wine 11 + FEX runner for Mac Steam, Proton-style (lsteamclient bridge, Valve's steam.exe).
+# Separate prefix (compatdata/<id>/neowine), so NotProton's prefix is never touched.
+# Per-game choices (graphics, resolution, controller, caches) come from neogamectl, as for NeoGameRunner.
+if [ "$(/usr/sbin/sysctl -n sysctl.proc_translated 2>/dev/null)" = 1 ] && [ -z "$NEO_ARM64_REEXEC" ]; then
+  NEO_ARM64_REEXEC=1 exec /usr/bin/arch -arm64 /bin/sh "$0" "$@"
+fi
+verb=$1; shift
+NW="$HOME/Library/Application Support/NeoWine"
+R="${NEOWINE_RUNNER:-$NW/runners/neowine-11.23-3}"
+WINE="$R/lib/wine/aarch64-unix/wine.app/Contents/MacOS/wine"
+WS="$R/bin/wineserver"
+tools=$(cd -- "$(dirname -- "$0")/.." && pwd)
+NH="${NEOPROTON_HOME:-$HOME/Library/Application Support/NeoProton}"   # all NeoProton DLLs + settings
+NP="$NH/bin/neoproton"                                                  # our helper (Swift)
+log="${NEOPROTON_LOG:-$HOME/Library/Logs/NeoProton.log}"
+id=${SteamGameId:-${SteamAppId:-0}}
+say() { printf '%s [%s] %s\n' "$(date '+%F %T')" "$id" "$*" >> "$log"; }
+
+case "$verb" in
+  getcompatpath|getnativepath) echo "${1:-}"; exit 0 ;;
+esac
+
+# A file named by this script's process id tells the updater that a game is starting or running (removed at exit).
+ud="$HOME/Library/Application Support/NeoProton Updates"; mkdir -p "$ud/starting" 2>/dev/null; mk="$ud/starting/$$"
+: > "$mk" 2>/dev/null; trap 'rm -f "$mk"' EXIT
+# An update is being installed right now: wait for it (at most 2 minutes), so a game never starts on half of it.
+ua="$ud/applying"; uw=0
+while [ -f "$ua" ] && ps -p "$(cat "$ua" 2>/dev/null)" -o command= 2>/dev/null | grep -qi neoproton && [ $uw -lt 120 ]; do sleep 1; uw=$((uw + 1)); done
+
+# VAC games go to the real Windows Steam (NeoVAC): only it is trusted by VAC. Automatic when Steam lists
+# the game as VAC-enabled and that Steam has it installed; NEO_VAC=0 keeps it here, NEO_VAC=1 forces it.
+if [ "$verb" = waitforexitandrun ] && [ "${NEO_VAC:-auto}" != 0 ]; then
+  case "$1" in *iscriptevaluator.exe) ;; *)
+    vs="$NW/vac-pfx/drive_c/Program Files (x86)/Steam/steamapps/appmanifest_$id.acf"
+    if [ "${NEO_VAC:-}" = 1 ] || { [ -f "$vs" ] && "$NP" isvac "$id" 2>/dev/null; }; then
+      say "VAC game: handing it to Windows Steam (NeoVAC)"
+      exec /bin/sh "$tools/neoproton-vac/run" "$verb" "$@"
+    fi ;;
+  esac
+fi
+
+export WINEPREFIX="${STEAM_COMPAT_DATA_PATH:-$NW/nosteam}/neowine/pfx"
+export WINEDEBUG="${WINEDEBUG:--all}"
+export WINELOADER="$WINE" WINESERVER="$WS"
+export GST_PLUGIN_SYSTEM_PATH="${GST_PLUGIN_SYSTEM_PATH:-$R/lib/gstreamer-1.0}" GST_REGISTRY="${GST_REGISTRY:-$HOME/Library/Caches/NeoProton/gst-registry.bin}"   # bundled plugins, no Homebrew
+export WINEMSYNC="${WINEMSYNC:-1}"
+# The most compatible settings are the default. NEO_FAST=1 in a game's launch options turns on the speed tweaks:
+# Metal 4, other apps on the E-cores, packing away their idle memory.
+export NEO_FAST="${NEO_FAST:-0}"
+# NEO_LEGACY=1 (a game's launch options, or a line in NeoProton/conf/defaults): the old routing to third-party
+# layers, from a personal file that is not part of NeoProton. Decided here, before the first Wine process starts.
+legacy=""
+# conf/graphics (NEO_LEGACY=1) is the Mac-wide choice: the Steam panel owns conf/defaults and drops lines it does not know.
+case "${NEO_LEGACY:-${NOTPROTON_ENV_NEO_LEGACY:-$(cat "$NH/conf/defaults" "$NH/conf/graphics" 2>/dev/null | sed -n 's/^NEO_LEGACY=//p' | tail -1)}}" in 1)
+  if [ -f "$NH/legacy/graphics.sh" ]; then . "$NH/legacy/graphics.sh"; legacy=1; else say "NEO_LEGACY=1 but $NH/legacy/graphics.sh is missing"; fi ;;
+esac
+# Our stack talks to Metal itself. No Vulkan driver: otherwise Wine's display code loads whatever Vulkan driver the
+# Mac has installed into every Wine process just to list GPUs.
+[ -n "$legacy" ] || export VK_DRIVER_FILES="${VK_DRIVER_FILES:-$NH/vulkan/none.json}"
+
+# Install scripts: run once per script content, then skip (as NeoGameRunner does)
+iscript=
+case "$1" in *iscriptevaluator.exe) iscript=1 ;; esac
+
+# Prefix: APFS clone of a template made once by wineboot (instant, no disk use)
+if [ ! -f "$WINEPREFIX/system.reg" ]; then
+  mkdir -p "${WINEPREFIX%/pfx}"
+  if [ -f "$NW/default-pfx/system.reg" ]; then cp -cR "$NW/default-pfx" "$WINEPREFIX"; say "prefix cloned"
+  else WINEDLLOVERRIDES="mscoree,mshtml=" "$WINE" wineboot -i >> "$log" 2>&1; "$WS" -w; say "prefix created"; fi
+fi
+sys32="$WINEPREFIX/drive_c/windows/system32"; wow="$WINEPREFIX/drive_c/windows/syswow64"
+
+# Like Proton and NotProton: the game's Steam library is drive S:, so the game runs from S:\steamapps\...
+# and not from a long Z:\Users\...\Application Support\... path (the Rockstar launcher fails on that).
+lib=""; IFS_=$IFS; IFS=:
+for p in ${STEAM_COMPAT_LIBRARY_PATHS:-}; do p=${p%/}; [ -n "$p" ] || continue
+  case "${STEAM_COMPAT_INSTALL_PATH:-}/" in "$p"/*) [ ${#p} -gt ${#lib} ] && lib=$p ;; esac
+done; IFS=$IFS_
+case "$lib" in */steamapps) lib=${lib%/steamapps} ;; esac
+sdrv="$WINEPREFIX/dosdevices/s:"
+if [ -n "$lib" ] && [ -d "$lib" ] && { [ -L "$sdrv" ] || [ ! -e "$sdrv" ]; } && [ "$(readlink "$sdrv" 2>/dev/null)" != "$lib" ]; then
+  "$WS" -k 2>/dev/null; rm -f "$sdrv"; ln -s "$lib" "$sdrv" && say "drive S: -> $lib"
+fi
+# Per-program FEX settings (FEX reads ~/.fex-emu/AppConfig/<exe>.json). Rockstar's protected launcher
+# programs write into their own code pages; FEX's self-modifying-code tracking made each start of
+# RockstarService.exe take ~16 s (3-4 starts per launch). With tracking off for them: 0.3 s.
+if [ -d "$NH/fex/AppConfig" ]; then
+  for j in "$NH/fex/AppConfig"/*.json; do
+    [ -f "$j" ] || continue; t="$HOME/.fex-emu/AppConfig/${j##*/}"
+    cmp -s "$j" "$t" || { mkdir -p "$HOME/.fex-emu/AppConfig" && cp -f "$j" "$t"; }
+  done
+fi
+# Per-game Wine trace for the next launches: echo '+seh,+loaddll' > compatdata/<id>/neowine/.neo-trace
+[ -s "${WINEPREFIX%/pfx}/.neo-trace" ] && WINEDEBUG="$(head -1 "${WINEPREFIX%/pfx}/.neo-trace")" && say "trace WINEDEBUG=$WINEDEBUG"
+
+# User folders: never point at the Mac's own Documents/Desktop (Wine's default), and share saves with
+# the NotProton prefix of the same game, so progress follows whichever tool is picked.
+for u in "$WINEPREFIX"/drive_c/users/*; do
+  case "${u##*/}" in Public|crossover|\*) continue ;; esac
+  [ -d "$u" ] || continue
+  for d in Desktop Documents Downloads Music Pictures Videos; do
+    if [ -L "${u:?}/${d:?}" ]; then
+      case "$(readlink "${u:?}/${d:?}")" in "$HOME"/*) unlink "${u:?}/${d:?}"; mkdir -p "${u:?}/${d:?}" ;; esac
+    fi
+  done
+  old_u="${NEO_SAVES_FROM:-${STEAM_COMPAT_DATA_PATH:-/nonexistent}/pfx}/drive_c/users/steamuser"
+  [ -d "$old_u" ] || continue
+  for d in Documents "Saved Games" AppData/Roaming AppData/LocalLow; do
+    [ -d "$old_u/$d" ] || continue
+    [ "$(readlink "${u:?}/${d:?}" 2>/dev/null)" = "$old_u/$d" ] && continue
+    mkdir -p "$(dirname "${u:?}/${d:?}")"
+    if [ -L "${u:?}/${d:?}" ]; then unlink "${u:?}/${d:?}"
+    elif [ -d "${u:?}/${d:?}" ]; then
+      if [ -n "$(ls -A "${u:?}/${d:?}" 2>/dev/null)" ]; then mv "${u:?}/${d:?}" "${u:?}/${d:?}.neo-own"; else rmdir "${u:?}/${d:?}"; fi
+    fi
+    ln -s "$old_u/$d" "${u:?}/${d:?}" && say "linked $d to the NotProton prefix"
+  done
+  if [ -d "$old_u/AppData/Local" ]; then
+    mkdir -p "$u/AppData/Local"
+    for s in "$old_u/AppData/Local"/*; do
+      n=${s##*/}; [ -d "$s" ] || continue
+      case "$n" in Temp|Microsoft|Packages|"Application Data"|History|"Temporary Internet Files") continue ;; esac
+      [ -e "$u/AppData/Local/$n" ] || [ -L "$u/AppData/Local/$n" ] || ln -s "$s" "$u/AppData/Local/$n"
+    done
+  fi
+done
+
+# put <src dll> at <dst dll> only when it changed; a "Wine builtin DLL" mark is cleared so it loads as native
+place() {
+  stamp="${2%/*}/.neo-${2##*/}.src"; sig=$(/sbin/md5 -q "$1") || return 1
+  [ "$(cat "$stamp" 2>/dev/null)" = "$sig" ] && [ -f "$2" ] && return 0
+  rm -f "$2"; cp "$1" "$2" || return 1
+  if [ "${3:-}" != keepmark ] && [ "$(dd if="$2" bs=1 skip=64 count=16 2>/dev/null)" = "Wine builtin DLL" ]; then
+    dd if=/dev/zero of="$2" bs=1 seek=64 count=16 conv=notrunc 2>/dev/null
+  fi
+  echo "$sig" > "$stamp"
+}
+
+# The x86 emulator (FEX) runs from the game's own Windows folder: give folders made by an older version the current one
+for f in xtajit xtajit64; do
+  [ -f "$R/lib/wine/aarch64-windows/$f.dll" ] && [ -d "$sys32" ] && place "$R/lib/wine/aarch64-windows/$f.dll" "$sys32/$f.dll" keepmark
+done
+
+# Unicode library (ICU), linked as Proton does: Windows has it, and every .NET 5+ game stops at start without it
+for f in icuin68 icuuc68 icudt68; do for p in "x86_64-windows:$sys32" "i386-windows:$wow"; do
+  i="$R/lib/wine/icu/${p%%:*}/$f.dll"; d="${p#*:}"
+  [ -f "$i" ] && [ -d "$d" ] && [ "$(readlink "$d/$f.dll" 2>/dev/null)" != "$i" ] && ln -sf "$i" "$d/$f.dll"
+done; done
+
+# Steam files in the prefix, as Proton does (real Windows steamclient; ntdll redirects it to lsteamclient)
+lc="${STEAM_COMPAT_CLIENT_INSTALL_PATH:-$HOME/Library/Application Support/Steam}/legacycompat"
+[ -d "$lc" ] || lc="$HOME/Library/Application Support/Steam/legacycompat"
+sd="$WINEPREFIX/drive_c/Program Files (x86)/Steam"; mkdir -p "$sd"
+for p in steamclient.dll:steamclient.dll steamclient64.dll:steamclient64.dll GameOverlayRenderer64.dll:GameOverlayRenderer64.dll SteamService.exe:steam.exe Steam.dll:Steam.dll; do
+  [ -f "$lc/${p%%:*}" ] && place "$lc/${p%%:*}" "$sd/${p#*:}" keepmark
+done
+[ -f "$lc/Steam.dll" ] && place "$lc/Steam.dll" "$wow/Steam.dll" keepmark
+
+# Tahoma in the prefix's own Fonts folder: without it DirectWrite cannot find Tahoma, and Chromium inside games
+# (Garry's Mod's menu) crashes on the missing font
+for f in tahoma tahomabd; do
+  [ -f "$WINEPREFIX/drive_c/windows/Fonts/$f.ttf" ] || { mkdir -p "$WINEPREFIX/drive_c/windows/Fonts"
+    cp "$R/share/wine/fonts/$f.ttf" "$WINEPREFIX/drive_c/windows/Fonts/" 2>/dev/null; }
+done
+
+# neogamectl: per-game profile (graphics, resolution, controller, caches)
+if [ -z "$iscript" ] && [ -z "$NEO_NOHOOK" ]; then
+  if neo=$("$NP" hook auto "$NH" "$verb" "$@" 2>>"$HOME/Library/Logs/NeoGameRunner.log"); then eval "$neo"; fi
+fi
+# ---- NotProton's options (the Compatibility panel and launch options), done on our own Wine ----
+# Global defaults chosen in NotProton.app; whatever the game's launch options set wins.
+for f in "$NH/conf/defaults"; do
+  [ -f "$f" ] || continue
+  while IFS= read -r line || [ -n "$line" ]; do
+    k=${line%%=*}; v=${line#*=}
+    case "$k" in MTL_HUD_ENABLED|WINEMSYNC|CX_GRAPHICS_BACKEND|NEO_*|FEX_*|NOTPROTON_RETINA|NOTPROTON_RETINA_DPI) ;; *) continue ;; esac
+    eval "cur=\${$k+set}"; [ -n "$cur" ] || export "$k=$v"
+  done < "$f"; break
+done
+# NOTPROTON_ENV_FOO=bar means FOO=bar for the game
+for k in $(env | LC_ALL=C sed -nE 's/^NOTPROTON_ENV_([A-Za-z_][A-Za-z0-9_]*)=.*/\1/p'); do
+  case "$k" in WINEPREFIX|WINELOADER|WINESERVER|WINEDLLPATH|PATH|HOME) continue ;; esac
+  eval "export $k=\"\$NOTPROTON_ENV_$k\""
+done
+# Steam Compatibility panel "Metal HUD" toggle -> use NeoHUD (P/E-core %, clocks, temps, GPU, RAM/swap, FPS/frametime)
+# instead of Apple's closed Metal HUD. Set NEO_APPLE_METAL_HUD=1 to force Apple's built-in HUD.
+if [ "${MTL_HUD_ENABLED:-0}" = 1 ] && [ "${NEO_APPLE_METAL_HUD:-0}" != 1 ]; then
+  export MTL_HUD_ENABLED=0
+  export NEO_HUD="${NEO_HUD:-1}"
+  if [ "$NEO_HUD" != 0 ] && [ "$verb" = waitforexitandrun ] && [ -z "$iscript" ]; then
+    if ! pgrep -x NeoHUD >/dev/null 2>&1; then
+      for nhapp in "$NH/NeoHUD.app" "/Applications/NeoHUD.app" "$HOME/Applications/NeoHUD.app"; do
+        if [ -d "$nhapp" ]; then /usr/bin/open -g -a "$nhapp" >/dev/null 2>&1 && say "launched NeoHUD ($nhapp)"; break; fi
+      done
+    fi
+  fi
+elif [ "${NEO_HUD:-}" = "" ]; then
+  export NEO_HUD=0
+fi
+extra_over=""
+for v in $(printf '%s' "${NOTPROTON_RUNNER_VARIANT:-}" | tr '+' ' '); do
+  case "$v" in
+    audio-stereo) export NEO_XAUDIO_STEREO=1                      # built into our XAudio2, so a game's DirectX setup
+      export WINEDLLOVERRIDES="xaudio2_7=b${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}" ;;   # must not replace it with Microsoft's
+    glfix) ;;                                                     # CrossOver's own OpenGL bug, not in our Wine
+    *) if [ -n "$legacy" ]; then legacy_variant "$v"; else say "variant $v is not part of NeoProton, skipped (NEO_LEGACY=1 uses it)"; fi ;;
+  esac
+done
+[ -n "$legacy" ] && legacy_plugins
+# Retina: winemac's own setting, written only when it changes
+# Lean prefix (once): no Event Log service (svchost) and no Bluetooth radio driver (winebth, its own winedevice).
+# Controllers use winebus, the network nsiproxy/NDIS; both stay. NEO_LEAN=0 puts the two back.
+lean="${NEO_LEAN:-1}"; ls_="${WINEPREFIX%/pfx}/.neo-lean"
+if [ -z "$iscript" ] && [ "$(cat "$ls_" 2>/dev/null || echo 0)" != "$lean" ]; then
+  [ "$lean" = 1 ] && st=4 || st=2; [ "$lean" = 1 ] && bt=4 || bt=3
+  "$WINE" reg add 'HKLM\System\CurrentControlSet\Services\Eventlog' /v Start /t REG_DWORD /d $st /f >/dev/null 2>&1 &&
+  "$WINE" reg add 'HKLM\System\CurrentControlSet\Services\winebth' /v Start /t REG_DWORD /d $bt /f >/dev/null 2>&1 && echo "$lean" > "$ls_"
+fi
+# Windows services (Rockstar, EA, Ubisoft…) start slowly under x86 emulation; Wine's default 10 s
+# limit makes them fail with error 1053. Wine reads this value as a string.
+svs="${WINEPREFIX%/pfx}/.neo-svc-timeout"
+if [ -z "$iscript" ] && [ ! -f "$svs" ]; then
+  "$WINE" reg add 'HKLM\System\CurrentControlSet\Control' /v ServicesPipeTimeout /t REG_SZ /d 120000 /f >/dev/null 2>&1 && : > "$svs"
+fi
+want="${NOTPROTON_RETINA:-0}"; rs="${WINEPREFIX%/pfx}/.retina"
+if [ "$(cat "$rs" 2>/dev/null || echo 0)" != "$want" ]; then
+  [ "$want" = 1 ] && y=y || y=n
+  "$WINE" reg add 'HKCU\Software\Wine\Mac Driver' /v RetinaMode /d $y /f >/dev/null 2>&1 && echo "$want" > "$rs"
+fi
+
+# Graphics: our own stack, straight to Metal. NeoD3D8 (D3D8) on NeoD3D9 (D3D9), and nmd3d11 (D3D11, D3D10/10.1
+# through its d3d10core, DXGI 1.4), on the NeoMetal core.
+# 32-bit games get the i386 DLLs in syswow64; 64-bit games the ARM64X DLLs in system32, which x86-64 games load
+# as ARM64EC, so all graphics code runs natively and not under FEX. neometal.dll keeps its builtin mark: Wine
+# loads the runner's copy, which talks to neometal.so (Metal) through our own unix-call bridge.
+# d3d10.dll/d3d10_1.dll stay Wine's (effects framework, reflection): they create the device through our d3d10core.
+# Not ours yet, so left to Wine: D3D12 (no Vulkan driver, so device creation fails and games take their D3D11
+# path), DirectDraw and Vulkan. NEO_D3D8=0 gives a game Wine's own D3D8 back.
+gfx=neo
+if [ -n "$legacy" ]; then legacy_graphics
+else
+  neo_put() {   # <arch folder> <prefix system folder>
+    N="$NH/dll/neometal/$1"; [ -f "$N/nmd3d11.dll" ] || { say "NeoMetal DLLs missing in $N"; return 1; }
+    for f in d3d11 dxgi d3d10core nmd3d11; do [ -f "$N/$f.dll" ] && place "$N/$f.dll" "$2/$f.dll"; done
+    place "$N/neometal.dll" "$2/neometal.dll" keepmark
+    [ -f "$NH/dll/neod3d9/$1/d3d9.dll" ] && place "$NH/dll/neod3d9/$1/d3d9.dll" "$2/d3d9.dll"
+    [ "${NEO_D3D8:-1}" != 0 ] && [ -f "$NH/dll/neod3d9/$1/d3d8.dll" ] && place "$NH/dll/neod3d9/$1/d3d8.dll" "$2/d3d8.dll"
+    return 0
+  }
+  neo_put i386-windows "$wow"; neo_put aarch64-windows "$sys32"
+  # D3D11/DXGI through the registry, not WINEDLLOVERRIDES (that would win over per-app settings): Rockstar's
+  # web UI helper (CEF) needs a cross-process swapchain, so it keeps Wine's own D3D11 and draws in software.
+  # Launchers' web helpers (Chromium) also load the Vulkan loader they ship: with Wine's own, Vulkan would reach
+  # the Mac's drivers, which this stack hides, and their GPU process fails at start (Chromium retries it, Steam
+  # restarts its whole web helper). Their own loader finds the software Vulkan driver they ship next to it.
+  d3s="${WINEPREFIX%/pfx}/.neo-d3d-reg"
+  if [ "$(cat "$d3s" 2>/dev/null)" != neo3 ]; then
+    rf="${WINEPREFIX%/pfx}/.neo-d3d.reg"
+    printf '%s\r\n' 'Windows Registry Editor Version 5.00' '' '[HKEY_CURRENT_USER\Software\Wine\DllOverrides]' \
+      '"d3d11"="native"' '"dxgi"="native"' '"d3d10core"="native"' '' \
+      '[HKEY_CURRENT_USER\Software\Wine\AppDefaults\SocialClubHelper.exe\DllOverrides]' \
+      '"d3d11"="builtin"' '"dxgi"="builtin"' '"d3d10core"="builtin"' '"vulkan-1"="native,builtin"' '' \
+      '[HKEY_CURRENT_USER\Software\Wine\AppDefaults\steamwebhelper.exe\DllOverrides]' '"vulkan-1"="native,builtin"' '' \
+      '[HKEY_CURRENT_USER\Software\Wine\AppDefaults\EpicWebHelper.exe\DllOverrides]' '"vulkan-1"="native,builtin"' '' \
+      '[HKEY_CURRENT_USER\Software\Wine\AppDefaults\UplayWebCore.exe\DllOverrides]' '"vulkan-1"="native,builtin"' '' > "$rf"
+    "$WINE" regedit /S "$(printf '%s' "$rf" | sed 's|/|\\|g; s|^|Z:|')" >/dev/null 2>&1 && echo neo3 > "$d3s"
+  fi
+  over="$over;d3d9=n"
+  if [ "${NEO_D3D8:-1}" = 0 ]; then over="$over;d3d8=b"
+  elif [ -f "$NH/dll/neod3d9/i386-windows/d3d8.dll" ]; then over="$over;d3d8=n"; fi
+  export NEO_D3D9_LOG="${NEO_D3D9_LOG:-Z:${HOME//\//\\}\\Library\\Logs\\NeoD3D9.log}"
+  export NEOMETAL_LOG="${NEOMETAL_LOG:-$HOME/Library/Logs/NeoMetal.log}"
+  export NEOMETAL_D3D11_LOG="${NEOMETAL_D3D11_LOG:-Z:${HOME//\//\\}\\Library\\Logs\\NeoMetalD3D11.log}"
+fi
+# D3DX/D3DCompiler shipped with the game win over Wine's (Wine's HLSL compiler rejects some old shaders)
+d3dx=""; for n in 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43; do d3dx="$d3dx${d3dx:+,}d3dx9_$n"; done
+over="$over;$d3dx,d3dcompiler_33,d3dcompiler_34,d3dcompiler_35,d3dcompiler_36,d3dcompiler_37,d3dcompiler_38,d3dcompiler_39,d3dcompiler_40,d3dcompiler_41,d3dcompiler_42,d3dcompiler_43,d3dcompiler_46,d3dcompiler_47,d3dx10_43,d3dx11_43=n,b"
+[ -n "$extra_over" ] && over="$over;$extra_over=n,b"
+# DLLs an earlier launch put in for an option that is now off go back to Wine's own
+pf="${WINEPREFIX%/pfx}/.neo-option-dlls"; off=""
+inuse=",$(printf '%s' "$over" | tr ';=' ',,'),d3d8,d3d9,d3d11,dxgi,"   # the graphics DLLs are managed above
+for n in $(cat "$pf" 2>/dev/null); do case "$inuse" in *",$n,"*) ;; *) off="$off${off:+,}$n" ;; esac; done
+[ -n "$off" ] && over="$over;$off=b"
+{ cat "$pf" 2>/dev/null; printf '%s\n' $(printf '%s' "$extra_over" | tr ',' ' '); } | sort -u | grep . > "$pf.new"; mv -f "$pf.new" "$pf"
+export WINEDLLOVERRIDES="$over${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
+
+# NEO_DEBUG=1: one switch that records everything needed to diagnose a game, whatever graphics mode it uses.
+# Folder ~/Library/Logs/NeoDebug/<game>-<time>/ (also NeoDebug/latest): all layer logs, NeoMetal statistics
+# every 2 s (frame and GPU time, draws, uploads, pipeline/shader compiles, memory by kind) and hitches, Wine's
+# errors, the game's memory every 2 s, NeoMetal frame captures (Ctrl+Shift+P), and summary.txt at exit.
+# NEO_DEBUG=2 also turns on Metal API and shader validation (slow, catches invalid GPU use).
+dbg=""
+if [ "${NEO_DEBUG:-0}" != 0 ] && [ "$verb" = waitforexitandrun ] && [ -z "$iscript" ]; then
+  dbg="$HOME/Library/Logs/NeoDebug/$id-$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$dbg/capture" && ln -sfn "$dbg" "$HOME/Library/Logs/NeoDebug/latest"
+  wdbg="Z:${dbg//\//\\}"
+  export NEOMETAL_LOG="$dbg/NeoMetal.log" NEOMETAL_STATS=1 NEOMETAL_FRAMES="$dbg/frames.csv"
+  export NEO_D3D9_LOG="$wdbg\\NeoD3D9.log" NEOMETAL_D3D11_LOG="$wdbg\\NeoMetalD3D11.log"
+  export NMD3D11_CAPTURE="Z:$dbg/capture" NMD3D11_CAPTURE_EVERY="${NEO_DEBUG_CAPTURE_EVERY:-120}"
+  touch "$dbg/.start"
+  export WINEDEBUG="${WINEDEBUG:-err+all,warn+module,fixme-all}"
+  if [ "$NEO_DEBUG" = 2 ]; then
+    export MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_ERROR_MODE=nslog MTL_DEBUG_LAYER_WARNING_MODE=nslog MTL_SHADER_VALIDATION=1
+  fi
+  {
+    echo "game $id, graphics $gfx, runner ${R##*/}, $(date '+%F %T')"
+    echo "macOS $(sw_vers -productVersion) $(sw_vers -buildVersion), $(sysctl -n hw.model), $(sysctl -n machdep.cpu.brand_string), $(( $(sysctl -n hw.memsize) >> 30 )) GB"
+    echo "command: $*"
+    echo "prefix: ${WINEPREFIX:-}"
+    for j in "$HOME/.fex-emu/AppConfig"/*.json; do [ -f "$j" ] && echo "FEX app config ${j##*/}: $(tr -d ' \n' < "$j")"; done
+    env | grep -E '^(NEO|NMD3D11|MTL|WINE|NOTPROTON|FEX)[A-Z0-9_]*=' | grep -v '^WINEPREFIX=' | sort
+  } > "$dbg/info.txt"
+  [ -n "$legacy" ] && legacy_debug "$wdbg" "$dbg/info.txt"
+  say "debug run: $dbg"
+fi
+
+say "$verb $* (runner ${R##*/}, graphics $gfx)"
+case "$verb" in
+  run|waitforexitandrun)
+    if [ -n "$iscript" ]; then
+      vdf=$(printf '%s' "$2" | tr '\\' '/'); case "$vdf" in /*) ;; *) vdf="$PWD/$vdf" ;; esac
+      stamp="${WINEPREFIX%/pfx}/.iscript-ok"; sum=$(/usr/bin/shasum -a 256 < "$vdf" 2>/dev/null | cut -d' ' -f1)
+      if [ -n "$sum" ] && [ "$(cat "$stamp" 2>/dev/null)" = "$sum" ]; then say "iscript skipped, unchanged"; exit 0; fi
+      "$WINE" "$@" >> "$log" 2>&1; st=$?
+      [ "$st" = 0 ] && [ -n "$sum" ] && echo "$sum" > "$stamp"
+      say "iscript status $st"; exit $st
+    fi
+    # keep the working directory Steam gave (the exe's folder), as Proton does; only fall back if it is gone
+    [ -d "$PWD" ] || cd "${STEAM_COMPAT_INSTALL_PATH:-/}" 2>/dev/null
+    # other apps stay on the E-cores while the game runs (quiet-apps ends by itself with this script)
+    if [ "$verb" = waitforexitandrun ] && [ "${NEO_QUIET:-$NEO_FAST}" != 0 ] && [ -x "$tools/neoproton/quiet-apps" ]; then
+      "$tools/neoproton/quiet-apps" $$ >/dev/null 2>&1 &
+      say "other apps moved to the E-cores while the game runs"
+    fi
+    # and their idle memory is packed away before the game starts
+    if [ "$verb" = waitforexitandrun ] && [ "${NEO_ROOM:-$NEO_FAST}" != 0 ] && [ -x "$tools/neoproton/make-room" ]; then
+      say "$("$tools/neoproton/make-room" 2>&1)"
+    fi
+    t0=$(date +%s); logfrom=$(stat -f %z "$log" 2>/dev/null || echo 0)
+    if [ -n "$dbg" ]; then
+      # the game's memory every 2 s: the biggest Windows process that is not part of Wine or Steam
+      ( echo "time,process,rss_mb,cpu_percent,footprint_mb,wineserver_cpu" > "$dbg/memory.csv"; k=0; ws=""; wsn=0; gn=0
+        while :; do
+          line=$(ps -axo pid=,rss=,%cpu=,command= | grep -i '\.exe' | grep -viE 'steam\.exe|steamwebhelper|services\.exe|winedevice|explorer\.exe|plugplay|svchost|rpcss|conhost|tabtip|start\.exe|wineboot|grep' |
+            sort -k2 -rn | head -1)
+          if [ -n "$line" ]; then
+            pid=${line%% *}; pid=$(echo "$line" | awk '{print $1}')
+            fp=""
+            if [ $((k % 5)) = 0 ]; then
+              out=$(footprint -p "$pid" 2>/dev/null)
+              fp=$(printf '%s\n' "$out" | sed -n 's/.*Footprint: \([0-9.]*\) \([MG]B\).*/\1 \2/p' | awk '{ print ($2=="GB") ? $1*1024 : $1 }')
+              # the whole breakdown once a minute: which kind of memory grows
+              [ $((k % 30)) = 0 ] && { echo "== $(date '+%T')"; printf '%s\n' "$out" | sed -n '2,30p'; } >> "$dbg/footprint.txt"
+            fi
+            # this prefix's wineserver: how busy it is, and where it spends its time when it is busy
+            [ -z "$ws" ] && ws=$(pgrep -n -f "${R##*/}/.*wineserver")
+            wc=""; [ -n "$ws" ] && wc=$(ps -o %cpu= -p "$ws" 2>/dev/null | tr -d ' ')
+            if [ -n "$wc" ] && { [ "${wc%%.*}" -ge 40 ] || [ $((k % 8)) = 4 ]; } && [ $wsn -lt 10 ]; then
+              wsn=$((wsn + 1)); sample "$ws" 1 -file "$dbg/wineserver-$wsn.txt" >/dev/null 2>&1 &
+            fi
+            # the game's threads every 20 s for its first 5 minutes: where a black screen or a long load spends its time
+            if [ $((k % 10)) = 5 ] && [ $gn -lt 15 ]; then
+              gn=$((gn + 1)); sample "$pid" 1 -file "$dbg/game-$gn.txt" >/dev/null 2>&1 &
+            fi
+            echo "$line" | awk -v t="$(date +%s)" -v fp="$fp" -v wc="$wc" '{ n="?"; if (match($0, /[^\\\/ ]+\.[eE][xX][eE]/)) n=substr($0, RSTART, RLENGTH); printf "%s,%s,%d,%s,%s,%s\n", t, n, $2/1024, $3, fp, wc }' >> "$dbg/memory.csv"
+          fi
+          k=$((k + 1)); sleep 2
+        done ) &
+      sampler=$!
+      "$WINE" "C:\\windows\\system32\\steam.exe" "$@" >> "$dbg/wine.log" 2>&1; st=$?
+    else
+      "$WINE" "C:\\windows\\system32\\steam.exe" "$@" >> "$log" 2>&1; st=$?
+    fi
+    [ "$verb" = waitforexitandrun ] && "$WS" -w
+    if [ -n "$dbg" ]; then
+      kill "$sampler" 2>/dev/null
+      # the game's own logs and crash dumps written during the run
+      mkdir -p "$dbg/game-logs"
+      for d in "${STEAM_COMPAT_INSTALL_PATH:-$PWD}" "$WINEPREFIX/drive_c/users"; do
+        [ -d "$d" ] && find "$d" -type f -newer "$dbg/.start" \( -iname '*.log' -o -iname '*.mdmp' -o -iname '*.dmp' -o -iname '*crash*' -o -iname '*error*' \) \
+          -size -20000k 2>/dev/null | while IFS= read -r f; do cp -p "$f" "$dbg/game-logs/" 2>/dev/null; done
+      done
+      sh "$(dirname -- "$0")/neodebug-report" "$dbg"
+    fi
+    say "exit $st"
+    # a crash report for this Mac; it is sent only if the user agreed in NeoProton.app
+    [ "$verb" = waitforexitandrun ] && "$NP" report "$id" "$1" "$st" "$(($(date +%s) - t0))" "${R##*/}" "$gfx" "$log" "$logfrom" >/dev/null 2>&1
+    # sends waiting reports (only with the user's yes) and keeps NeoProton up to date, once no game runs
+    [ "$verb" = waitforexitandrun ] && [ -z "$iscript" ] && "$NP" detach "$NP" after-game </dev/null >/dev/null 2>&1 &
+    exit $st ;;
+  *) say "unknown verb $verb"; exit 1 ;;
+esac
