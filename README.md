@@ -8,7 +8,7 @@ and please report them in Issues.
 
 ## Support the project
 
-I'm G1G. I make NeoProton alone, on one MacBook Neo with 8 GB of memory. It is free and open source, and it will
+I'm Roma. I make NeoProton alone, on one MacBook Neo with 8 GB of memory. It is free and open source, and it will
 stay that way.
 
 **Current goal: $200.** About half is one year of Apple Developer signing, which lets NeoProton open on your Mac
