@@ -102,7 +102,7 @@ enum Reports {
         if tail.range(of: "Unhandled", options: .caseInsensitive) != nil { kind = "crash" }
         else if code != 0 { kind = "bad-exit" }
         else if secs < 20 { kind = "closed-early" }      // often "it does not start", without any error
-        else { return 0 }
+        else { Support.goodSession(); return 0 }
         return write(kind: kind, app: a[0], exe: a[1].split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? "", exit: code, seconds: secs, runner: a[4], graphics: a[5], text: tail) ? 0 : 1
     }
 
@@ -112,6 +112,7 @@ enum Reports {
     }
 
     private static func write(kind: String, app: String, exe: String, exit: Int, seconds: Int, runner: String, graphics: String, text: String) -> Bool {
+        Support.trouble()
         let log = scrub(text)
         let v = ProcessInfo.processInfo.operatingSystemVersion
         let report: [String: String] = [
@@ -167,7 +168,7 @@ enum Reports {
         return n
     }
 
-    static let appVersion = "0.2.2"
+    static let appVersion = "0.2.3"
 
     static func selfTest() -> Int32 {
         let raw = #"""

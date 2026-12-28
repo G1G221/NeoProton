@@ -47,5 +47,13 @@ for old in olds:
     r = record(name, **{'from': before})
     print(f'{before} -> {build}: {len(changed)} changed, {len(gone)} removed, {r["size"] / 1e6:.1f} MB')
     patches.append(r)
+manifest = dict(version=i['CFBundleShortVersionString'], build=build, minimumSystem=i['LSMinimumSystemVersion'], dmg=record(dmg), patches=patches)
+# The donation goal shown in the app: real numbers, kept by hand in support.json next to this script.
+goal = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'support.json')
+if os.path.exists(goal):
+    with open(goal) as f: s = json.load(f)
+    assert isinstance(s['goal'], str) and isinstance(s['target'], int) and isinstance(s['raised'], int) and s['target'] > 0 <= s['raised']
+    assert all(isinstance(n, str) for n in s.get('supporters', []))
+    manifest['support'] = dict(goal=s['goal'], target=s['target'], raised=s['raised'], supporters=s.get('supporters', []))
 with open(f'{out}/update.json', 'w') as f:
-    json.dump(dict(version=i['CFBundleShortVersionString'], build=build, minimumSystem=i['LSMinimumSystemVersion'], dmg=record(dmg), patches=patches), f, indent=1)
+    json.dump(manifest, f, indent=1)

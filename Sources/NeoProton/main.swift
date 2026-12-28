@@ -19,6 +19,7 @@ func cli(_ args: [String]) -> Int32 {
     case "detach": return VACTools.detach(Array(args.dropFirst()))
     case "screensize": return VACTools.screenSize()
     case "report": return Reports.cli(Array(args.dropFirst()))
+    case "support": return Support.cli(Array(args.dropFirst()))
     case "update": return Updates.cli(Array(args.dropFirst()))
     case "problem": Reports.problem(kind: args.dropFirst().first ?? "other", text: args.dropFirst(2).joined(separator: " ")); return 0
     case "after-game":          // detached from the game: Steam does not wait for it

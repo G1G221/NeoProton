@@ -6,6 +6,19 @@ Proton on the Steam Deck. No Terminal, no virtual machine, no CrossOver.
 **This is a beta.** It was built and tested on one Mac (MacBook Neo, A18 Pro, 8 GB, macOS 27.3). Expect problems,
 and please report them in Issues.
 
+## Support the project
+
+I'm G1G. I make NeoProton alone, on one MacBook Neo with 8 GB of memory. It is free and open source, and it will
+stay that way.
+
+**Current goal: $200.** About half is one year of Apple Developer signing, which lets NeoProton open on your Mac
+without a security warning. The other half is a month of the AI coding tools I build NeoProton with. After that, the
+plan is a used MacBook with 16 GB, so games get tested on more than one small Mac.
+
+If NeoProton works for you and you want to say thanks, even the price of one coffee helps:
+[Support NeoProton on Ko-fi](https://ko-fi.com/g1g221). Nothing in NeoProton depends on it. People who helped are in
+[SUPPORTERS.md](SUPPORTERS.md), if they want to be.
+
 ## What you need
 
 - A Mac with Apple Silicon and macOS 27.3 or newer

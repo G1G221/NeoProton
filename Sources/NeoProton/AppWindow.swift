@@ -14,6 +14,18 @@ final class Model: ObservableObject {
     @Published var updating = false
     @Published var steamPart = Updates.steamPartWaiting
     @Published var askReports = Reports.canSend && Reports.choice == .ask
+    /// The one quiet request, decided once when the app opens; see Support.
+    /// Not together with the question about problem reports: one question at a time.
+    @Published var askSupport: Bool = {
+        let ask = Support.shouldAsk() && !(Reports.canSend && Reports.choice == .ask); if ask { Support.asked() }; return ask
+    }()
+    #if NEOTEST
+    @Published var supportPanel = ProcessInfo.processInfo.environment["NEOPROTON_SUPPORT_OPEN"] != nil     // for a picture of it
+    #else
+    @Published var supportPanel = false
+    #endif
+    @Published var goal = Support.goal
+    func openSupportPage() { if let u = URL(string: Support.page) { NSWorkspace.shared.open(u) } }
 
     /// What to finish once the user allows NeoProton to change Steam. Kept on disk, because macOS may restart the
     /// app when that switch is turned on; forgotten after an hour.
@@ -30,7 +42,7 @@ final class Model: ObservableObject {
     }
     private var lastTry = Date.distantPast
 
-    func refresh() { state = SteamPatcher.state; steamPart = Updates.steamPartWaiting }
+    func refresh() { state = SteamPatcher.state; steamPart = Updates.steamPartWaiting; goal = Support.goal }
 
     /// Checks, downloads and installs in the background; the window stays usable.
     func update(now: Bool) {
@@ -163,6 +175,19 @@ struct MainView: View {
             if !model.message.isEmpty {
                 Text(model.message).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+            if model.askSupport && !model.busy && model.pending == nil && model.state == .installed {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Glad it works. NeoProton is free and made by one person. If you like it, a coffee helps keep it going.")
+                        .font(.callout).fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        Button("Support") { model.askSupport = false; model.supportPanel = true }
+                        Button("Maybe later") { model.askSupport = false }
+                        Button("Don't show again") { Support.never(); model.askSupport = false }
+                    }.controlSize(.small)
+                }
+                .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+            }
             Divider()
             if model.state != .notInstalled && model.state != .steamMissing {
                 HStack {
@@ -184,19 +209,61 @@ struct MainView: View {
                     NSWorkspace.shared.open(Reports.dir)
                 }.buttonStyle(.link).font(.footnote)
             }
-            Text("Steam closes during installation.").font(.footnote).foregroundStyle(.tertiary)
+            HStack {
+                Text("Steam closes during installation.").font(.footnote).foregroundStyle(.tertiary)
+                Spacer()
+                if Support.enabled {
+                    Button("Support NeoProton") { model.supportPanel = true }.buttonStyle(.plain).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
         }
         .padding(24)
         .frame(width: 440)
         .onAppear { model.resume() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.resume() }
         .task { model.update(now: false) }
+        .sheet(isPresented: $model.supportPanel) { SupportView(model: model) }
         .alert("Help fix games?", isPresented: $model.askReports) {
             Button("Yes, send") { model.reports = .yes }
             Button("No", role: .cancel) { model.reports = .no }
         } message: {
             Text("If a game or an update fails, NeoProton can send which game it was, its log, your Mac model and macOS version. Problems are fixed in the weekly update. Your name, folders, mail and Steam ID are removed first. You can change this at any time.")
         }
+    }
+}
+
+/// Opened only by the user's own click. No timers, no counters, nothing that changes what NeoProton does.
+struct SupportView: View {
+    @ObservedObject var model: Model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Support NeoProton").font(.title2.bold())
+            Text("I'm \(Support.author). I make NeoProton alone, on one MacBook Neo. It is free and will stay free.")
+                .fixedSize(horizontal: false, vertical: true)
+            if let g = model.goal {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Current goal: ").bold() + Text(verbatim: g.name)
+                    ProgressView(value: Double(min(g.raised, g.target)), total: Double(g.target))
+                    Text(verbatim: "$\(g.raised) of $\(g.target)").font(.footnote).foregroundStyle(.secondary)
+                }
+            } else {
+                Text("Goal not loaded yet.").font(.footnote).foregroundStyle(.secondary)
+            }
+            Button("Support on Ko-fi") { model.openSupportPage() }
+            Text("Want to help every month? You can choose that on the Ko-fi page.").font(.footnote).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Divider()
+            Text("Thank you").font(.headline)
+            if let names = model.goal?.supporters, !names.isEmpty {
+                ScrollView { Text(verbatim: names.joined(separator: ", ")).font(.callout).frame(maxWidth: .infinity, alignment: .leading) }
+                    .frame(maxHeight: 90)
+            } else {
+                Text("No names here yet.").font(.callout).foregroundStyle(.secondary)
+            }
+            HStack { Spacer(); Button("Close") { model.supportPanel = false }.keyboardShortcut(.cancelAction) }
+        }
+        .padding(20).frame(width: 360)
     }
 }
 

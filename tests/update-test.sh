@@ -50,6 +50,7 @@ reset; bash -c "exec -a '$S/NeoWine/runners/neoproton-11/bin/wineserver' sleep 6
 up >/dev/null; want "game running: downloaded, not installed" 100/100/old
 kill $game; wait $game 2>/dev/null; up --auto >/dev/null; want "installed after the game" 200/200/new
 reset; NEOPROTON_UPDATE_URL=http://localhost:1 up > "$T/o"; want "no internet" 100/100/old; grep -q "could not be reached" "$T/o" && echo "ok    says so in plain words" || fail=1
+reset; python3 -I -c "import json,sys; f=sys.argv[1]; m=json.load(open(f)); m['support']=dict(goal='Test goal',target=99,raised=7,supporters=['Ann']); json.dump(m,open(f,'w'))" "$T/web/update.json"; up >/dev/null; NEOPROTON_UPDATE_URL=http://localhost:1 up >/dev/null; grep -q '"raised":7' "$S/NeoProton Updates/support.json" 2>/dev/null && echo "ok    donation goal comes with the update check and is kept offline" || { echo "FAIL  goal"; fail=1; }
 reset; rm "$T/web/update.json"; up >/dev/null; want "no release yet" 100/100/old
 reset; mkdir -p "$S/NeoProton Updates"; echo '{"automatic":"no"}' > "$S/NeoProton Updates/state.json"
 up --auto >/dev/null; want "automatic updates turned off" 100/100/old

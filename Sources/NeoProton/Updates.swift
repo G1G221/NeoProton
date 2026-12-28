@@ -154,6 +154,7 @@ enum Updates {
         let f = folder.appending(path: "update.json")
         guard try download("update.json", to: f, limit: 1_000_000) else { return nil }        // no release yet
         let m = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: f))
+        Support.remember(from: f)
         let want = m.minimumSystem.split(separator: ".").compactMap { Int($0) }
         guard want.count >= 2, ProcessInfo.processInfo.isOperatingSystemAtLeast(.init(majorVersion: want[0], minorVersion: want[1], patchVersion: want.count > 2 ? want[2] : 0)) else { return nil }
         for file in [m.dmg] + m.patches where file.name.contains("/") || file.name.hasPrefix(".") || file.size <= 0 || file.size > 3_000_000_000 { throw Failure.bad("The update list is damaged.") }
