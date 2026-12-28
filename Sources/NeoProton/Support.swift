@@ -15,7 +15,7 @@ enum Support {
     static let author = ProcessInfo.processInfo.environment["NEOPROTON_SUPPORT_AUTHOR"] ?? ""
     #else
     static let page = "https://ko-fi.com/g1g221"
-    static let author = "G1G"
+    static let author = "Roma"
     #endif
     static var enabled: Bool { !author.isEmpty && URL(string: page)?.scheme == "https" }
 

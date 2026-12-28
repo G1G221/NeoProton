@@ -26,6 +26,25 @@ ud="$HOME/Library/Application Support/NeoProton Updates"; mkdir -p "$ud/starting
 : > "$mk" 2>/dev/null; trap 'rm -f "$mk"' EXIT
 # Stop in Steam: Steam's module sends this script SIGTERM and expects it to end the game. Windows programs do not
 # die with this script, so the game's Wine server is told to close everything in this game's folder.
+# Controllers. Proton hands PlayStation pads to games as raw devices and counts on Steam's virtual Xbox pad for
+# everything else; on a Mac, Wine cannot see that virtual pad, so most games saw no controller at all. Now the pad
+# goes through SDL and shows up as a normal Xbox controller (Steam Input layouts do not apply). NEO_PAD_RAW=1 gives the raw PlayStation pad back
+# (touchpad, adaptive triggers) for the few games that speak to it directly.
+[ "${NEO_PAD_RAW:-0}" = 1 ] || export PROTON_DISABLE_HIDRAW="${PROTON_DISABLE_HIDRAW:-1}"
+# With Steam Input switched on for a game, Steam also tells SDL to hide the real pad in favour of the virtual one.
+# Since the virtual one never arrives here, the game would be left with nothing: the real pad stays visible.
+unset SDL_GAMECONTROLLER_IGNORE_DEVICES SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT
+# Steam overlay (Shift+Tab, friends, screenshots). Steam names its overlay library in STEAM_DYLD_INSERT_LIBRARIES,
+# and leaves it out when the overlay is switched off for the game. Only that library goes into the game: Steam's
+# loader library next to it made a game hang at its start. NEO_OVERLAY=0 keeps it out.
+ovl=""
+if [ "${NEO_OVERLAY:-1}" = 1 ]; then
+  oifs=$IFS; IFS=:
+  for l in ${STEAM_DYLD_INSERT_LIBRARIES:-}; do
+    case "$l" in */gameoverlayrenderer.dylib) [ -f "$l" ] && ovl="$l" ;; esac
+  done
+  IFS=$oifs
+fi
 stopping=""; gp=""
 stop_game() {
   stopping=1; say "stop requested by Steam"
@@ -102,6 +121,12 @@ if [ -d "$NH/fex/AppConfig" ]; then
 fi
 # Per-game Wine trace for the next launches: echo '+seh,+loaddll' > compatdata/<id>/neowine/.neo-trace
 [ -s "${WINEPREFIX%/pfx}/.neo-trace" ] && WINEDEBUG="$(head -1 "${WINEPREFIX%/pfx}/.neo-trace")" && say "trace WINEDEBUG=$WINEDEBUG"
+# Per-game test settings for the next launches: lines NAME=value in compatdata/<id>/neowine/.neo-env
+if [ -s "${WINEPREFIX%/pfx}/.neo-env" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in [A-Za-z_]*=*) export "$line"; say "test setting $line" ;; esac
+  done < "${WINEPREFIX%/pfx}/.neo-env"
+fi
 
 # User folders: never point at the Mac's own Documents/Desktop (Wine's default), and share saves with
 # the NotProton prefix of the same game, so progress follows whichever tool is picked.
@@ -150,6 +175,24 @@ place() {
 for f in xtajit xtajit64; do
   [ -f "$R/lib/wine/aarch64-windows/$f.dll" ] && [ -d "$sys32" ] && place "$R/lib/wine/aarch64-windows/$f.dll" "$sys32/$f.dll" keepmark
 done
+
+# Sound: a game's DirectX setup overwrites Wine's XAudio2 with Microsoft's. Under x86 emulation Microsoft's
+# falls behind the sound device for good (measured in GTA V: 12 gaps a second, heard as scratching), and
+# 64-bit games cannot be pointed back at Wine's by a DLL override alone. So Wine's own files go back in
+# before every start. NEO_XAUDIO_NATIVE=1 leaves Microsoft's in place.
+if [ "${NEO_XAUDIO_NATIVE:-0}" != 1 ] && [ -z "$iscript" ]; then
+  for d in "$sys32|aarch64-windows" "$wow|i386-windows"; do
+    dst=${d%%|*}; src="$R/lib/wine/${d##*|}"; [ -d "$dst" ] && [ -d "$src" ] || continue
+    for f in xaudio2_0 xaudio2_1 xaudio2_2 xaudio2_3 xaudio2_4 xaudio2_5 xaudio2_6 xaudio2_7 \
+             x3daudio1_0 x3daudio1_1 x3daudio1_2 x3daudio1_3 x3daudio1_4 x3daudio1_5 x3daudio1_6 x3daudio1_7 \
+             xapofx1_1 xapofx1_2 xapofx1_3 xapofx1_4 xapofx1_5; do
+      [ -f "$dst/$f.dll" ] && [ -f "$src/$f.dll" ] || continue
+      [ "$(dd if="$dst/$f.dll" bs=16 skip=4 count=1 2>/dev/null)" = "Wine builtin DLL" ] && continue
+      rm -f "$dst/$f.dll"; cp "$src/$f.dll" "$dst/$f.dll" && xa="${xa:-0}" && xa=$((xa+1))
+    done
+  done
+  [ -n "${xa:-}" ] && say "sound: put back $xa of Wine's XAudio2 files that a game setup had replaced"
+fi
 
 # Unicode library (ICU), linked as Proton does: Windows has it, and every .NET 5+ game stops at start without it
 for f in icuin68 icuuc68 icudt68; do for p in "x86_64-windows:$sys32" "i386-windows:$wow"; do
@@ -346,6 +389,7 @@ case "$verb" in
     if [ "$verb" = waitforexitandrun ] && [ "${NEO_ROOM:-$NEO_FAST}" != 0 ] && [ -x "$tools/neoproton/make-room" ]; then
       say "$("$tools/neoproton/make-room" 2>&1)"
     fi
+    [ -n "$ovl" ] && say "Steam overlay on"
     t0=$(date +%s); logfrom=$(stat -f %z "$log" 2>/dev/null || echo 0)
     if [ -n "$dbg" ]; then
       # the game's memory every 2 s: the biggest Windows process that is not part of Wine or Steam
@@ -377,9 +421,9 @@ case "$verb" in
           k=$((k + 1)); sleep 2
         done ) &
       sampler=$!
-      "$WINE" "C:\\windows\\system32\\steam.exe" "$@" >> "$dbg/wine.log" 2>&1 & gp=$!; wait $gp; st=$?
+      DYLD_INSERT_LIBRARIES="$ovl" "$WINE" "C:\\windows\\system32\\steam.exe" "$@" >> "$dbg/wine.log" 2>&1 & gp=$!; wait $gp; st=$?
     else
-      "$WINE" "C:\\windows\\system32\\steam.exe" "$@" >> "$log" 2>&1 & gp=$!; wait $gp; st=$?
+      DYLD_INSERT_LIBRARIES="$ovl" "$WINE" "C:\\windows\\system32\\steam.exe" "$@" >> "$log" 2>&1 & gp=$!; wait $gp; st=$?
     fi
     [ -n "$stopping" ] && { wait $gp 2>/dev/null; st=0; }
     [ "$verb" = waitforexitandrun ] && "$WS" -w

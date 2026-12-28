@@ -113,18 +113,27 @@ bad=$(grep -rIl "$HOME" $P || true); [ -z "$bad" ] || die "still names $HOME: $b
 
 # Sign everything inside, innermost first; the Wine loader keeps the signature it came with
 OPT=(); [[ $ID == "Developer ID"* ]] && OPT=(--timestamp -o runtime)
-n=0
+n=0; kept=0; CACHE=${NEO_SIGN_CACHE:-$HOME/src/sign-cache}; mkdir -p "$CACHE"
 find $P -type f ! -name '*.dll' ! -name '*.exe' ! -name '*.drv' ! -name '*.sys' -exec file -h {} + | grep 'Mach-O' | grep -v '(for architecture' | sed 's/: .*Mach-O/|Mach-O/' > build/macho.txt
 while IFS='|' read -r f t; do
   [[ $f == */wine.app/* ]] && continue
   E=(); [[ $t == *executable* && $f == $P/NeoWine/runners/* ]] && E=(--entitlements signing/runner-tools.entitlements)
   # Apple's timestamp server sometimes refuses one request in a hundred: try again before giving up
+  # A file that did not change keeps the signature it got last time. Signing it again would stamp a new time into
+  # it, and every update would then carry all 290 programs instead of only what really changed.
+  key=$CACHE/$( { shasum -a 256 < "$f"; echo "$ID|${OPT[*]-}|${E[*]-}"; } | shasum -a 256 | cut -c1-64)
+  if [ -f "$key" ] && codesign --verify --strict "$key" 2>/dev/null; then
+    mode=$(stat -f %Lp "$f"); cp -f "$key" "$f"; chmod "$mode" "$f"; kept=$((kept+1)); n=$((n+1)); continue
+  fi
   ok=; for try in 1 2 3 4 5; do
     if err=$(codesign -f -s "$ID" $OPT $E "$f" 2>&1); then ok=1; break; fi
     sleep $((try * 2))
   done
   [ -n "$ok" ] || die "sign failed: $f: $err"; n=$((n+1))
+  cp -f "$f" "$key.new" && mv -f "$key.new" "$key"
 done < build/macho.txt
+echo "signatures kept from earlier builds: $kept of $n"
+find "$CACHE" -type f -atime +60 -delete 2>/dev/null || true
 codesign -f -s "$ID" $OPT $P/NeoProton/NeoHUD.app
 # The programs in the app, under the app's signature: an update takes its file modes from this list
 (cd $app && find . -type f -perm +111 | sed 's|^\./||' | LC_ALL=C sort > Contents/Resources/modes.txt)
