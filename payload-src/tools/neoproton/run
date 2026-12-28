@@ -24,6 +24,15 @@ esac
 # A file named by this script's process id tells the updater that a game is starting or running (removed at exit).
 ud="$HOME/Library/Application Support/NeoProton Updates"; mkdir -p "$ud/starting" 2>/dev/null; mk="$ud/starting/$$"
 : > "$mk" 2>/dev/null; trap 'rm -f "$mk"' EXIT
+# Stop in Steam: Steam's module sends this script SIGTERM and expects it to end the game. Windows programs do not
+# die with this script, so the game's Wine server is told to close everything in this game's folder.
+stopping=""; gp=""
+stop_game() {
+  stopping=1; say "stop requested by Steam"
+  [ -n "${WINEPREFIX:-}" ] && "$WS" -k 2>/dev/null
+  [ -n "$gp" ] || exit 0          # the game had not started yet
+}
+trap stop_game TERM INT HUP
 # An update is being installed right now: wait for it (at most 2 minutes), so a game never starts on half of it.
 ua="$ud/applying"; uw=0
 while [ -f "$ua" ] && ps -p "$(cat "$ua" 2>/dev/null)" -o command= 2>/dev/null | grep -qi neoproton && [ $uw -lt 120 ]; do sleep 1; uw=$((uw + 1)); done
@@ -368,10 +377,11 @@ case "$verb" in
           k=$((k + 1)); sleep 2
         done ) &
       sampler=$!
-      "$WINE" "C:\\windows\\system32\\steam.exe" "$@" >> "$dbg/wine.log" 2>&1; st=$?
+      "$WINE" "C:\\windows\\system32\\steam.exe" "$@" >> "$dbg/wine.log" 2>&1 & gp=$!; wait $gp; st=$?
     else
-      "$WINE" "C:\\windows\\system32\\steam.exe" "$@" >> "$log" 2>&1; st=$?
+      "$WINE" "C:\\windows\\system32\\steam.exe" "$@" >> "$log" 2>&1 & gp=$!; wait $gp; st=$?
     fi
+    [ -n "$stopping" ] && { wait $gp 2>/dev/null; st=0; }
     [ "$verb" = waitforexitandrun ] && "$WS" -w
     if [ -n "$dbg" ]; then
       kill "$sampler" 2>/dev/null
@@ -385,7 +395,7 @@ case "$verb" in
     fi
     say "exit $st"
     # a crash report for this Mac; it is sent only if the user agreed in NeoProton.app
-    [ "$verb" = waitforexitandrun ] && "$NP" report "$id" "$1" "$st" "$(($(date +%s) - t0))" "${R##*/}" "$gfx" "$log" "$logfrom" >/dev/null 2>&1
+    [ "$verb" = waitforexitandrun ] && [ -z "$stopping" ] && "$NP" report "$id" "$1" "$st" "$(($(date +%s) - t0))" "${R##*/}" "$gfx" "$log" "$logfrom" >/dev/null 2>&1
     # sends waiting reports (only with the user's yes) and keeps NeoProton up to date, once no game runs
     [ "$verb" = waitforexitandrun ] && [ -z "$iscript" ] && "$NP" detach "$NP" after-game </dev/null >/dev/null 2>&1 &
     exit $st ;;

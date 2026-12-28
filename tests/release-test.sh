@@ -69,7 +69,7 @@ game)
   env SteamAppId=$id SteamGameId=$id STEAM_COMPAT_APP_ID=$id STEAM_COMPAT_DATA_PATH="$P" STEAM_COMPAT_INSTALL_PATH="$G" STEAM_COMPAT_LIBRARY_PATHS="$ST/steamapps" \
     STEAM_COMPAT_CLIENT_INSTALL_PATH="$ST" NEOPROTON_HOME="$H/NeoProton" NEOWINE_RUNNER="$RUN/$r" NEOPROTON_LOG="$T/$id.log" NEO_VAC=0 \
     /bin/sh "$H/Steam/compatibilitytools.d/neoproton/run" waitforexitandrun "$G/$x" ${args[@]+"${args[@]}"} >/dev/null 2>&1 &
-  sleep $t; [ -x "$T/windows" ] || swiftc -O "$here/windows.swift" -o "$T/windows"
+  sp=$!; sleep $t; [ -x "$T/windows" ] || swiftc -O "$here/windows.swift" -o "$T/windows"
   w=""; for p in $(pgrep -f "^S:.*$m"); do w=$("$T/windows" $p); [ -n "$w" ] && break; done
   n=$(printf '%s\n' "$w" | grep -c .); id0=$(printf '%s\n' "$w" | awk '{print $1; exit}'); rm -f "$T/$id.png"
   # the window with the most picture in it; a slow start (Mac in use) gets two more looks
@@ -81,7 +81,10 @@ game)
     [ "$(stat -f %z "$T/$id.png" 2>/dev/null || echo 0)" -gt 60000 ] && break; sleep 12
     w=""; for p in $(pgrep -f "^S:.*$m"); do w=$("$T/windows" $p); [ -n "$w" ] && break; done
   done; rm -f "$T/$id.try.png"
-  WINEPREFIX="$P/neowine/pfx" "$RUN/$r/bin/wineserver" -k
+  # Stop in Steam: its module sends the script SIGTERM, and the script must end the game
+  kill -TERM $sp 2>/dev/null; for i in 1 2 3 4 5 6 7 8; do pgrep -f "^S:.*$m" >/dev/null || break; sleep 1; done
+  left=$(pgrep -f "^S:.*$m" | wc -l | tr -d ' '); WINEPREFIX="$P/neowine/pfx" "$RUN/$r/bin/wineserver" -k 2>/dev/null
+  [ "$left" = 0 ] || fail "$d: still running after Stop"
   [ -n "$id0" ] || fail "$d: no window after $t s"
   dump=$(find "$G" -newer "$T/start" \( -name '*.dmp' -o -name '*.mdmp' \) | head -1); [ -z "$dump" ] || fail "$d: crash file $dump"
   s=$(stat -f %z "$T/$id.png" 2>/dev/null || echo 0); [ "$s" -gt 60000 ] || fail "$d: the picture is black or empty ($s bytes, $n windows)"
