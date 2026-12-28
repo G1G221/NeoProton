@@ -167,7 +167,7 @@ enum Reports {
         return n
     }
 
-    static let appVersion = "0.2"
+    static let appVersion = "0.2.1"
 
     static func selfTest() -> Int32 {
         let raw = #"""

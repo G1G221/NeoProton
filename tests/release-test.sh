@@ -72,7 +72,15 @@ game)
   sleep $t; [ -x "$T/windows" ] || swiftc -O "$here/windows.swift" -o "$T/windows"
   w=""; for p in $(pgrep -f "^S:.*$m"); do w=$("$T/windows" $p); [ -n "$w" ] && break; done
   n=$(printf '%s\n' "$w" | grep -c .); id0=$(printf '%s\n' "$w" | awk '{print $1; exit}'); rm -f "$T/$id.png"
-  [ -n "$id0" ] && screencapture -x -o -l"$id0" "$T/$id.png"
+  # the window with the most picture in it; a slow start (Mac in use) gets two more looks
+  for look in 1 2 3; do
+    for wid in $(printf '%s\n' "$w" | awk '{print $1}'); do
+      screencapture -x -o -l"$wid" "$T/$id.try.png" 2>/dev/null || continue
+      [ "$(stat -f %z "$T/$id.try.png" 2>/dev/null || echo 0)" -gt "$(stat -f %z "$T/$id.png" 2>/dev/null || echo 0)" ] && mv "$T/$id.try.png" "$T/$id.png"
+    done
+    [ "$(stat -f %z "$T/$id.png" 2>/dev/null || echo 0)" -gt 60000 ] && break; sleep 12
+    w=""; for p in $(pgrep -f "^S:.*$m"); do w=$("$T/windows" $p); [ -n "$w" ] && break; done
+  done; rm -f "$T/$id.try.png"
   WINEPREFIX="$P/neowine/pfx" "$RUN/$r/bin/wineserver" -k
   [ -n "$id0" ] || fail "$d: no window after $t s"
   dump=$(find "$G" -newer "$T/start" \( -name '*.dmp' -o -name '*.mdmp' \) | head -1); [ -z "$dump" ] || fail "$d: crash file $dump"
