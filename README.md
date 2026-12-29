@@ -50,12 +50,13 @@ Apple signature, or it is thrown away. You can turn this off in the app.
 | DirectX 8 and older 2D games (DirectDraw) | d3d8to9 and cnc-ddraw, chosen automatically |
 | DirectX 9 | DXVK on KosmicKrisp (Vulkan on Metal) |
 | DirectX 10 and 11 | DXMT (Metal) |
-| DirectX 12 (new, 64-bit) | vkd3d-proton on KosmicKrisp, up to feature level 11_1 |
+| DirectX 12 (new, 64-bit) | vkd3d-proton on KosmicKrisp |
 | OpenGL and Vulkan | macOS OpenGL, KosmicKrisp |
 | 32-bit and 64-bit Windows programs | Wine from Valve's Proton Experimental with FEX, without Rosetta |
 
-The right one is picked for each game by itself. DirectX 12 games that need feature level 12_0 or newer, and games
-with kernel anti-cheat, do not work.
+The right one is picked for each game by itself. Games with kernel anti-cheat do not work. DirectX 12 games that
+depend on what the Mac's Vulkan driver lacks (ray tracing, mesh shaders, sparse textures) may not start or may
+show errors.
 
 **Games with VAC** (Counter-Strike 2, Team Fortress 2 and others): in the game's Properties → Compatibility choose
 **NeoProton 11 VAC**. It runs the real Windows Steam in the background. On the first start it downloads Steam from
@@ -64,6 +65,9 @@ just press Play. This part is new, so treat it as a beta.
 NeoProton does not try to get around any anti-cheat.
 
 NeoHUD, a small FPS and temperature display, is built in: turn on **Metal HUD** in the same Compatibility panel.
+
+To record a clip of a game, press **Option+Shift+R** in the game with NeoHUD on, and again to stop. A sound
+confirms each press. Clips are saved in `Movies/NeoGameRunner`.
 
 ## What it changes on your Mac
 

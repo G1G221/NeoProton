@@ -72,7 +72,7 @@ enum Hook {
         env = env.filter { k, v in
             (forced.contains(k) || typed[k] == nil) && !(k == "NOTPROTON_RUNNER_VARIANT" && v.isEmpty)
         }
-        for k in ["DXVK_FRAME_RATE", "DXVK_HUD", "DXMT_VRAM_MB"] {        // rows of our panel
+        for k in ["DXVK_FRAME_RATE", "DXVK_HUD", "DXMT_VRAM_MB", "NEO_RAM_MB"] {        // rows of our panel
             if let v = typed["NOTPROTON_ENV_" + k], !v.isEmpty, typed[k] == nil { env[k] = v }
         }
 

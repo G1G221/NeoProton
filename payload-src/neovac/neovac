@@ -157,7 +157,7 @@ link_game() {   # <appid>: give Windows Steam the game Mac Steam installed (only
   fi
   src="$lib/appmanifest_$app.acf"; dir=$(acf_value "$src" installdir); G="$lib/common/$dir"
   if [ -z "$dir" ] || [ ! -d "$G" ]; then say "app $app: Mac Steam lists it but its folder is missing ($G)"; return 1; fi
-  if [ ! -f "$LINKED/$app" ] && [ -z "$(find "$G" -maxdepth 3 -iname '*.exe' -print 2>/dev/null | head -1)" ]; then
+  if [ ! -f "$LINKED/$app" ] && [ -z "$(find "$G" -maxdepth 5 -iname '*.exe' -print 2>/dev/null | head -1)" ]; then
     say "app $app: Mac Steam installed the macOS build (no .exe in $G); set NeoProton 11 VAC as its compatibility tool and let Steam install it again"; return 1
   fi
   L="$W/common/$dir"
@@ -292,6 +292,9 @@ case "$1" in
     ud="$HOME/Library/Application Support/NeoProton Updates"; mkdir -p "$ud/starting" 2>/dev/null; mk="$ud/starting/$$"
     : > "$mk" 2>/dev/null; trap 'rm -f "$mk"' EXIT; [ -n "${NEO_START_MARK:-}" ] && rm -f "$NEO_START_MARK"
     setup || exit 1
+    # Steam's shared DirectX installer (DXSETUP /silent) dies under Wine and leaves the launch stuck at "running install script";
+    # Wine brings these DirectX files itself, so the step is marked as done.
+    "$WINELOADER" reg add 'HKLM\Software\Wow6432Node\Valve\Steam\Apps\CommonRedist\DirectX\Jun2010' /v dxsetup /t REG_DWORD /d 1 /f >/dev/null 2>&1
     asked=$(date '+%F %T')   # (start_steam has its own t0)
     if ! known_game "$app" && running; then
       say "app $app is new to Windows Steam: restarting it so that it reads the game's manifest"; stop_steam

@@ -21,6 +21,8 @@ final class Settings {
     var showTitle: Bool { get { d.object(forKey: "showTitle") as? Bool ?? true } set { d.set(newValue, forKey: "showTitle") } }
     var allCores: Bool { get { d.object(forKey: "allCores") as? Bool ?? true } set { d.set(newValue, forKey: "allCores") } }
     var visible: Bool { get { d.object(forKey: "visible") as? Bool ?? true } set { d.set(newValue, forKey: "visible") } }
+    /// The launch script leaves this file when the HUD switch of the game being started is off.
+    var off: Bool { FileManager.default.fileExists(atPath: NSHomeDirectory() + "/Library/Application Support/NeoProton/hud.off") }
     var ingame: Bool { get { d.object(forKey: "ingame") as? Bool ?? true } set { d.set(newValue, forKey: "ingame") } }
     var margin: Double { get { d.object(forKey: "margin") as? Double ?? 10 } set { d.set(newValue, forKey: "margin") } }
 }
@@ -341,7 +343,11 @@ final class HUDController: NSObject {
         if let f = f { view.history.append((f.ftAvg, f.ftMax)); if view.history.count > 120 { view.history.removeFirst(30) } }
         writeInGame(r)
         writeMetalPicture()
-        if settings.ingame { if panel.isVisible { panel.orderOut(nil) }; return }
+        if settings.ingame {
+            // Games that do not draw the HUD inside their picture (DirectX 12, DirectX 11 without Metal 4): float the panel over them.
+            guard settings.visible, !settings.off, let p = front, gameNeedsPanel(p) else { if panel.isVisible { panel.orderOut(nil) }; return }
+            if !panel.isVisible { panel.orderFrontRegardless() }
+        }
         layout(frontPID: front)
         view.needsDisplay = true
     }
@@ -350,7 +356,7 @@ final class HUDController: NSObject {
     /// these rows inside the game's own frame, so macOS keeps direct presentation (no 60 FPS cap).
     func writeInGame(_ r: NHReadings) {
         let path = "/tmp/neohud.txt"
-        guard settings.ingame && settings.visible else { try? FileManager.default.removeItem(atPath: path); return }
+        guard settings.ingame && settings.visible && !settings.off else { try? FileManager.default.removeItem(atPath: path); return }
         func f(_ v: Double, _ d: Int = 0) -> String { v.isNaN ? "--" : String(format: "%.\(d)f", v) }
         let gpuT = settings.hottest ? r.gpuTempMax : r.gpuTempAvg
         var lines = ["\(Int(Date().timeIntervalSince1970))",
@@ -380,11 +386,50 @@ final class HUDController: NSObject {
         }
     }
 
+    /// Which games get the floating panel in in-game mode: the ones that do not draw the HUD into their own picture.
+    /// A DirectX 12 game (vkd3d-proton) keeps ".../dx12/vkd3d-proton.<exe>.cache.write" open and never draws it.
+    /// A DirectX 10/11 game (DXMT) keeps ".../dxmt/shaders_*.db" open and draws it only on the Metal 4 path (NEO_FAST=1,
+    /// the VAC tool); there it reports to /tmp/neohud-game.txt, so a quiet file means the panel has to float.
+    private var floatCache: (pid: Int32, at: Date, dx12: Bool, dxmt: Bool)?
+    private var dxmtSeen: (pid: Int32, at: Date)?   // the DirectX 11 game last seen in front, and when it was first seen
+    func gameNeedsPanel(_ pid: Int32) -> Bool {
+        var c = floatCache
+        if c == nil || c!.pid != pid || Date().timeIntervalSince(c!.at) >= 5 {
+            var dx12 = false, dxmt = false
+            let size = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
+            if size > 0 {
+                let n = Int(size) / MemoryLayout<proc_fdinfo>.stride + 16
+                var fds = [proc_fdinfo](repeating: proc_fdinfo(), count: n)
+                let got = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, &fds, Int32(n * MemoryLayout<proc_fdinfo>.stride))
+                for fd in fds.prefix(max(0, Int(got) / MemoryLayout<proc_fdinfo>.stride)) where fd.proc_fdtype == UInt32(PROX_FDTYPE_VNODE) {
+                    var info = vnode_fdinfowithpath()
+                    let r = proc_pidfdinfo(pid, fd.proc_fd, PROC_PIDFDVNODEPATHINFO, &info, Int32(MemoryLayout<vnode_fdinfowithpath>.size))
+                    guard r > 0 else { continue }
+                    let path = withUnsafePointer(to: &info.pvip.vip_path) { $0.withMemoryRebound(to: CChar.self, capacity: Int(MAXPATHLEN)) { String(cString: $0) } }
+                    if path.contains("/dx12/vkd3d-proton.") { dx12 = true; break }
+                    if path.contains("/dxmt/shaders_") { dxmt = true }
+                }
+            }
+            c = (pid, Date(), dx12, dxmt); floatCache = c
+        }
+        if c!.dx12 { return true }
+        guard c!.dxmt else { return false }
+        if dxmtSeen?.pid != pid { dxmtSeen = (pid, Date()) }
+        // the game's own report is at most 3 s old while it draws the HUD itself
+        if let a = try? FileManager.default.attributesOfItem(atPath: "/tmp/neohud-game.txt"), let m = a[.modificationDate] as? Date,
+           Date().timeIntervalSince(m) < 20 { return false }   // long: a loading screen must not flip the game to Composited
+        // an old report written by this very game: it draws the HUD itself and is loading or was in the background
+        if let t = try? String(contentsOfFile: "/tmp/neohud-game.txt", encoding: .utf8),
+           let h = t.split(separator: "\n").first?.split(separator: " "), h.count >= 2, Int32(h[1]) == pid { return false }
+        // a game that has only just opened its shader cache may not have shown a frame yet
+        return Date().timeIntervalSince(dxmtSeen!.at) >= 5
+    }
+
     /// In-game mode for DXMT (Metal 4) games: the game draws /tmp/neohud.bgra into its own frame and reports
     /// its frame times in /tmp/neohud-game.txt. Rendered only while such a game reported in the last 3 s.
     func writeMetalPicture() {
         let pic = "/tmp/neohud.bgra"
-        guard settings.ingame && settings.visible,
+        guard settings.ingame && settings.visible && !settings.off,
               let txt = try? String(contentsOfFile: "/tmp/neohud-game.txt", encoding: .utf8) else { try? FileManager.default.removeItem(atPath: pic); return }
         let lines = txt.split(separator: "\n", omittingEmptySubsequences: false)
         let head = lines.first?.split(separator: " ") ?? []

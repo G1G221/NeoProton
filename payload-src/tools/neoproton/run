@@ -97,6 +97,18 @@ if [ ! -f "$WINEPREFIX/system.reg" ]; then
   if [ -f "$NW/default-pfx/system.reg" ]; then cp -cR "$NW/default-pfx" "$WINEPREFIX"; say "prefix cloned"
   else WINEDLLOVERRIDES="mscoree,mshtml=" "$WINE" wineboot -i >> "$log" 2>&1; "$WS" -w; say "prefix created"; fi
 fi
+# .NET: Wine Mono ships inside the runner; a game's Windows folder needs its small registration package once.
+# Without it installers with .NET steps fail (EA app: "JunoInitializeSession", error INST-14-1603).
+# Only for games that bring the EA installer (or NEO_MONO=1): registered everywhere it crashed the Rockstar launcher.
+mono=""; needmono=${NEO_MONO:-${NOTPROTON_ENV_NEO_MONO:-$(sed -n 's/^NEO_MONO=//p' "${WINEPREFIX%/pfx}/.neo-env" 2>/dev/null | tail -1)}}
+[ -d "${STEAM_COMPAT_INSTALL_PATH:-/nonexistent}/__Installer/Origin" ] && needmono=1
+for a in "$@"; do case "$a" in *evaluatorscript_*.vdf)
+  grep -qi 'EAappInstaller\|__Installer.\{1,2\}Origin' "$(dirname "$1")/$(basename "$(printf '%s' "$a" | tr '\\' '/')")" 2>/dev/null && needmono=1 ;; esac; done
+[ "$needmono" = 1 ] && mono=$(ls -d "$R/share/wine/mono"/wine-mono-* 2>/dev/null | tail -1)
+if [ -n "$mono" ] && [ -f "$mono/support/winemono-support.msi" ] && [ "$(cat "${WINEPREFIX%/pfx}/.neo-mono" 2>/dev/null)" != "${mono##*/}" ]; then
+  ( cd "$mono/support" && WINEDEBUG=-all "$WINE" msiexec /i winemono-support.msi /qn >/dev/null 2>&1 ) \
+    && echo "${mono##*/}" > "${WINEPREFIX%/pfx}/.neo-mono" && say ".NET registered (${mono##*/})"
+fi
 sys32="$WINEPREFIX/drive_c/windows/system32"; wow="$WINEPREFIX/drive_c/windows/syswow64"
 
 # Like Proton and NotProton: the game's Steam library is drive S:, so the game runs from S:\steamapps\...
@@ -241,14 +253,19 @@ if [ "${MTL_HUD_ENABLED:-0}" = 1 ] && [ "${NEO_APPLE_METAL_HUD:-0}" != 1 ]; then
   export MTL_HUD_ENABLED=0
   export NEO_HUD="${NEO_HUD:-1}"
   if [ "$NEO_HUD" != 0 ] && [ "$verb" = waitforexitandrun ] && [ -z "$iscript" ]; then
+    rm -f "$NH/hud.off" /tmp/neohud.off 2>/dev/null
     if ! pgrep -x NeoHUD >/dev/null 2>&1; then
       for nhapp in "$NH/NeoHUD.app" "/Applications/NeoHUD.app" "$HOME/Applications/NeoHUD.app"; do
         if [ -d "$nhapp" ]; then /usr/bin/open -g -a "$nhapp" >/dev/null 2>&1 && say "launched NeoHUD ($nhapp)"; break; fi
       done
     fi
   fi
-elif [ "${NEO_HUD:-}" = "" ]; then
-  export NEO_HUD=0
+elif [ "${NEO_HUD:-}" = "" ] && [ "$verb" = waitforexitandrun ] && [ -z "$iscript" ]; then
+  # HUD switched off for this game. Said with a file that NeoHUD.app obeys (in the user's own folder, and a failure to
+  # write it must never stop the game), not with NEO_HUD=0: a setup run or a game
+  # with the switch off used to leave NEO_HUD=0 in the prefix's Windows services, and a game started through such a
+  # service (GTA V through the Rockstar launcher) then had no HUD even with the switch on.
+  touch "$NH/hud.off" 2>/dev/null
 fi
 extra_over=""
 for v in $(printf '%s' "${NOTPROTON_RUNNER_VARIANT:-}" | tr '+' ' '); do
@@ -335,7 +352,13 @@ inuse=",$(printf '%s' "$over" | tr ';=' ',,'),d3d8,d3d9,d3d11,dxgi,"   # the gra
 for n in $(cat "$pf" 2>/dev/null); do case "$inuse" in *",$n,"*) ;; *) off="$off${off:+,}$n" ;; esac; done
 [ -n "$off" ] && over="$over;$off=b"
 { cat "$pf" 2>/dev/null; printf '%s\n' $(printf '%s' "$extra_over" | tr ',' ' '); } | sort -u | grep . > "$pf.new"; mv -f "$pf.new" "$pf"
+# .NET is switched off for games (mscoree=), which also stops the EA installer from finding the Wine Mono registered
+# above: allow it for the setup run of such a game, and wherever NEO_MONO=1 asks for it.
+if [ -n "$mono" ] && { [ -n "$iscript" ] || [ "${NEO_MONO:-}" = 1 ]; }; then over=$(printf '%s' "$over" | sed 's/mscoree,mshtml=/mshtml=/'); fi
 export WINEDLLOVERRIDES="$over${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
+# DirectX 12: the Mac's Vulkan driver has no sparse textures, so vkd3d-proton reports feature level 11_1 and
+# games that ask for 12_0 refuse to start (Arma Reforger: "Couldn't find any compatible adapter"). Report 12_0.
+export VKD3D_FEATURE_LEVEL="${VKD3D_FEATURE_LEVEL:-12_0}"
 
 # NEO_DEBUG=1: one switch that records everything needed to diagnose a game, whatever graphics mode it uses.
 # Folder ~/Library/Logs/NeoDebug/<game>-<time>/ (also NeoDebug/latest): all layer logs, NeoMetal statistics
@@ -374,6 +397,18 @@ case "$verb" in
       vdf=$(printf '%s' "$2" | tr '\\' '/'); case "$vdf" in /*) ;; *) vdf="$PWD/$vdf" ;; esac
       stamp="${WINEPREFIX%/pfx}/.iscript-ok"; sum=$(/usr/bin/shasum -a 256 < "$vdf" 2>/dev/null | cut -d' ' -f1)
       if [ -n "$sum" ] && [ "$(cat "$stamp" 2>/dev/null)" = "$sum" ]; then say "iscript skipped, unchanged"; exit 0; fi
+      # PunkBuster's installer (pbsvc.exe) starts its helper service PnkBstrB, which crashes on Wine, and then waits
+      # for it for good: the game's first-time setup never ends. By then the files and the PnkBstrA service are in
+      # place, so after 30 s it is stopped and the step is marked as done for Steam.
+      ia=${vdf##*evaluatorscript_}; ia=${ia%.vdf}
+      ( n=0; while sleep 5; do
+          pb=$(pgrep -f 'pbsvc\.exe --install' | head -1)
+          if [ -z "$pb" ]; then n=0; kill -0 $$ 2>/dev/null || break; continue; fi   # ends with this script, not with any other game's setup
+          n=$((n+5)); [ "$n" -ge 30 ] || continue
+          kill "$pb" 2>/dev/null
+          case "$ia" in *[!0-9]*|'') ;; *) "$WINE" reg add "HKLM\\Software\\Wow6432Node\\Valve\\Steam\\Apps\\$ia" /v Punkbuster /t REG_DWORD /d 1 /f >/dev/null 2>&1 ;; esac
+          say "PunkBuster installer was waiting on its crashed helper: stopped, step marked done"; n=0
+        done ) </dev/null >/dev/null 2>&1 &
       "$WINE" "$@" >> "$log" 2>&1; st=$?
       [ "$st" = 0 ] && [ -n "$sum" ] && echo "$sum" > "$stamp"
       say "iscript status $st"; exit $st

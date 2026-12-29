@@ -26,13 +26,15 @@ done
 if [ "${MTL_HUD_ENABLED:-0}" = 1 ] && [ "${NEO_APPLE_METAL_HUD:-0}" != 1 ]; then
   export MTL_HUD_ENABLED=0
   export NEO_HUD="${NEO_HUD:-1}"
+  # the file NeoHUD.app obeys (see the neoproton tool): on for this game, whatever the game before it left
+  if [ "$NEO_HUD" != 0 ]; then rm -f "$NH/hud.off" /tmp/neohud.off 2>/dev/null; else touch "$NH/hud.off" 2>/dev/null; fi
   if [ "$NEO_HUD" != 0 ] && ! pgrep -x NeoHUD >/dev/null 2>&1; then
     for nhapp in "$NH/NeoHUD.app" "/Applications/NeoHUD.app" "$HOME/Applications/NeoHUD.app"; do
       if [ -d "$nhapp" ]; then /usr/bin/open -g -a "$nhapp" >/dev/null 2>&1; break; fi
     done
   fi
 elif [ "${NEO_HUD:-}" = "" ]; then
-  export NEO_HUD=0
+  export NEO_HUD=0; touch "$NH/hud.off" 2>/dev/null
 fi
 # A file named by this script's process id tells the updater that a game is starting or running (removed at exit).
 ud="$HOME/Library/Application Support/NeoProton Updates"; mkdir -p "$ud/starting" 2>/dev/null; mk="$ud/starting/$$"

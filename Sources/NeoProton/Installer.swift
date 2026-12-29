@@ -32,11 +32,23 @@ struct Installer {
         guard done else { throw Updates.Failure.bad("Close your games first, then try again.") }
     }
 
+    /// A NeoHUD still in the menu bar is the old program, which does not know the new launch script: start the new one.
+    private func restartHUD() {
+        let hud = Paths.neoHome.appending(path: "NeoHUD.app"), me = String(getuid())
+        func running() -> Bool { Shell.run("/usr/bin/pgrep", ["-U", me, "-x", "NeoHUD"]).ok }
+        guard ProcessInfo.processInfo.environment["NEOPROTON_ROOT"] == nil, fm.fileExists(atPath: hud.path), running() else { return }
+        Shell.run("/usr/bin/pkill", ["-U", me, "-x", "NeoHUD"])
+        var n = 0
+        while running() && n < 30 { usleep(100_000); n += 1 }      // open would only bring the dying one forward
+        Shell.run("/usr/bin/open", ["-g", "-a", hud.path])
+    }
+
     private func copyRuntime(build: Int64) throws {
         try sync(payload.appending(path: "NeoWine/runners"), into: Paths.runners)
         // conf and steam also hold the user's own settings: only the files we ship are replaced there
         try sync(payload.appending(path: "NeoProton"), into: Paths.neoHome, inside: ["conf", "steam"])
         try sync(payload.appending(path: "tools"), into: Paths.compatTools)
+        restartHUD()
         // Steam's module looks up runners by build id under its support folder.
         let link = Paths.steamSupport.appending(path: "runners")
         if (try? fm.destinationOfSymbolicLink(atPath: link.path)) != Paths.runners.path {
